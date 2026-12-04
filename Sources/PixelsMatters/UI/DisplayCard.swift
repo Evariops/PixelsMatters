@@ -12,6 +12,10 @@ struct DisplayCard: View {
                 BrightnessRow(display: display)
                 ResolutionRow(display: display)
                 OverrideRow(display: display)
+                OptionsRow(display: display)
+                if let pending = display.pendingColorChange {
+                    ColorConfirmation(display: display, pending: pending)
+                }
             }
             .padding(.horizontal, 6)
         }
@@ -207,6 +211,107 @@ private struct SharpnessLabel: View {
         case .sharp: .green
         case .softened: .yellow
         case .blurry: .orange
+        }
+    }
+}
+
+/// Color mode, HDR and refresh rate, as chips. Each one only when the display offers a choice.
+private struct OptionsRow: View {
+    let display: DisplayController
+
+    var body: some View {
+        if hasLeadingChips || hasTrailingChips {
+            ControlRow(icon: "paintpalette", reservesValue: false) {
+                // One line when it fits; a long color label pushes HDR and the refresh rate to a second one.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        leadingChips
+                        trailingChips
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) { leadingChips }
+                        HStack(spacing: 6) { trailingChips }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private var hasLeadingChips: Bool { display.selectableColorModes.count > 1 }
+    private var hasTrailingChips: Bool { display.hdrSupported || display.refreshRates.count > 1 }
+
+    @ViewBuilder private var leadingChips: some View {
+        if display.selectableColorModes.count > 1, let current = display.currentColorMode {
+            colorMenu(modes: display.selectableColorModes, current: current)
+        }
+    }
+
+    @ViewBuilder private var trailingChips: some View {
+        if display.hdrSupported {
+            Button("HDR") { display.setHDR(!display.hdrEnabled) }
+                .glassChip(isOn: display.hdrEnabled)
+        }
+        if display.refreshRates.count > 1, let current = display.currentRefreshRate {
+            rateMenu(current: current)
+        }
+    }
+
+    private func colorMenu(modes: [ColorMode], current: ColorMode) -> some View {
+        let warning = display.colorWarning
+        return Menu {
+            ForEach(modes, id: \.self) { mode in
+                Toggle(mode == warning?.better ? "\(mode.label) (recommended)" : mode.label, isOn: Binding(
+                    get: { mode == current },
+                    set: { if $0 { display.selectColorMode(mode) } }
+                ))
+            }
+        } label: {
+            if warning != nil {
+                Label(current.label, systemImage: "exclamationmark.triangle.fill")
+            } else {
+                Text(current.label)
+            }
+        }
+        .menuStyle(.button)
+        .glassChip(isOn: false)
+        .tint(warning != nil ? .orange : nil)
+        .fixedSize()
+        .help(warning.map { "\($0.message). Recommended: \($0.better.label)." } ?? "")
+    }
+
+    private func rateMenu(current: Double) -> some View {
+        Menu(RefreshRates.label(current)) {
+            ForEach(display.refreshRates, id: \.self) { rate in
+                Toggle(RefreshRates.label(rate), isOn: Binding(
+                    get: { abs(rate - current) < 0.01 },
+                    set: { if $0 { display.setRefreshRate(rate) } }
+                ))
+            }
+        }
+        .menuStyle(.button)
+        .glassChip(isOn: false)
+        .fixedSize()
+    }
+}
+
+private struct ColorConfirmation: View {
+    let display: DisplayController
+    let pending: PendingColorChange
+
+    var body: some View {
+        ControlRow(icon: "clock.arrow.circlepath", reservesValue: false) {
+            HStack(spacing: 6) {
+                Text("Reverting in \(pending.secondsLeft) s")
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                Spacer(minLength: 0)
+                Button("Revert") { display.revertColorMode() }
+                    .glassChip(isOn: false)
+                Button("Keep") { display.keepColorMode() }
+                    .glassChip(isOn: true)
+            }
         }
     }
 }

@@ -1,6 +1,29 @@
 import Testing
 @testable import PixelsMatters
 
+struct ColorModeTests {
+    /// Link descriptions read from an LG UltraFine 6K (SLSGetDisplayOutputModeLinkDescriptions).
+    @Test(arguments: [
+        ([0x0A, 1, 2, 0] as [UInt32], "10-bit · RGB · HDR10", true),
+        ([0x0A, 1, 0, 0], "10-bit · RGB", false),
+        ([0x08, 1, 0, 0], "8-bit · RGB", false),
+        ([0x08, 0, 0, 1], "8-bit · YCbCr 4:4:4 · limited", false),
+        ([0x08, 0, 0, 2], "8-bit · YCbCr 4:2:2 · limited", false),
+    ])
+    func decodesLinkDescription(words: [UInt32], label: String, isHDR: Bool) {
+        let bytes = words.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> ($0 * 8)) } }
+        let mode = bytes.withUnsafeBytes { ColorMode(bytes: $0) }
+        #expect(mode.label == label)
+        #expect(mode.isHDR == isHDR)
+    }
+
+    @Test func registersMatchTheStructLayout() {
+        let mode = ColorMode(bitDepth: 10, range: 1, eotf: 2, encoding: 3)
+        #expect(mode.registers.0 == 0x0000_0001_0000_000A)
+        #expect(mode.registers.1 == 0x0000_0003_0000_0002)
+    }
+}
+
 struct DDCPacketTests {
     @Test func getVCPRequest() {
         #expect(DDCPacket.getVCP(0x10) == [0x82, 0x01, 0x10, 0xFD])

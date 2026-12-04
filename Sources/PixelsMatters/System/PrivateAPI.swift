@@ -5,10 +5,11 @@ import IOKit
 /// Private macOS display APIs, resolved at runtime with dlsym so that a missing symbol on a future
 /// macOS degrades the matching feature instead of preventing the app from launching.
 ///
-/// Signatures were checked against macOS 27 on Apple Silicon.
+/// Signatures were checked against the SkyLight disassembly of macOS 27 on Apple Silicon.
 enum PrivateAPI {
     // MARK: Frameworks
 
+    nonisolated(unsafe) private static let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
     nonisolated(unsafe) private static let displayServices = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
     nonisolated(unsafe) private static let coreDisplay = dlopen("/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", RTLD_LAZY)
     nonisolated(unsafe) private static let ioKit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY)
@@ -24,6 +25,13 @@ enum PrivateAPI {
     static let verifiedMajorVersions = 27...27
     static let isVerifiedSystem = verifiedMajorVersions.contains(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
 
+    /// For calls that fill a raw buffer or take a structure in registers: a changed signature there corrupts memory
+    /// instead of failing. They are only resolved on a verified macOS; elsewhere their feature is hidden, as if the
+    /// symbol were missing.
+    private static func resolveVerified<T>(_ handle: UnsafeMutableRawPointer?, _ name: String, as type: T.Type) -> T? {
+        isVerifiedSystem ? resolve(handle, name, as: type) : nil
+    }
+
     // MARK: DisplayServices (built-in and Apple-controlled displays)
 
     typealias CanChangeBrightnessFn = @convention(c) (CGDirectDisplayID) -> Bool
@@ -33,6 +41,25 @@ enum PrivateAPI {
     static let canChangeBrightness = resolve(displayServices, "DisplayServicesCanChangeBrightness", as: CanChangeBrightnessFn.self)
     static let getBrightness = resolve(displayServices, "DisplayServicesGetBrightness", as: GetBrightnessFn.self)
     static let setBrightness = resolve(displayServices, "DisplayServicesSetBrightness", as: SetBrightnessFn.self)
+
+    // MARK: SkyLight (HDR and link "output modes": bit depth, range, EOTF, pixel encoding)
+
+    typealias DisplayBoolFn = @convention(c) (CGDirectDisplayID) -> Bool
+    typealias SetHDRFn = @convention(c) (CGDirectDisplayID, Bool) -> Int32
+    typealias GetCurrentModeFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Int32>) -> Int32
+    /// (display, modeNumber, descriptions[16 bytes each], inOutCount, outCurrentIndex)
+    typealias GetLinkDescriptionsFn = @convention(c) (
+        CGDirectDisplayID, Int32, UnsafeMutableRawPointer, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>?
+    ) -> Int32
+    /// The 16-byte link description is passed by value, i.e. in two 64-bit registers on arm64.
+    typealias SetOutputModeFn = @convention(c) (CGDirectDisplayID, UInt64, UInt64) -> Int32
+
+    static let supportsHDR = resolve(skyLight, "SLSDisplaySupportsHDRMode", as: DisplayBoolFn.self)
+    static let isHDREnabled = resolve(skyLight, "SLSDisplayIsHDRModeEnabled", as: DisplayBoolFn.self)
+    static let setHDREnabled = resolve(skyLight, "SLSDisplaySetHDRModeEnabled", as: SetHDRFn.self)
+    static let getCurrentDisplayMode = resolve(skyLight, "SLSGetCurrentDisplayMode", as: GetCurrentModeFn.self)
+    static let getLinkDescriptions = resolveVerified(skyLight, "SLSGetDisplayOutputModeLinkDescriptions", as: GetLinkDescriptionsFn.self)
+    static let setOutputMode = resolveVerified(skyLight, "SLSSetDisplayOutputMode", as: SetOutputModeFn.self)
 
     // MARK: CoreDisplay
 

@@ -44,6 +44,26 @@ struct RefreshRateTests {
     }
 }
 
+struct LinkQualityTests {
+    /// The LG's SDR link modes.
+    private let rgb10 = ColorMode(bitDepth: 10, range: 1, eotf: 0, encoding: 0)
+    private let rgb8 = ColorMode(bitDepth: 8, range: 1, eotf: 0, encoding: 0)
+    private let ycc444Limited = ColorMode(bitDepth: 8, range: 0, eotf: 0, encoding: 1)
+    private let ycc422Limited = ColorMode(bitDepth: 8, range: 0, eotf: 0, encoding: 2)
+
+    @Test func flagsSubsamplingAndLimitedRange() {
+        #expect(rgb10.warning == nil)
+        #expect(rgb8.warning == nil)
+        #expect(ycc444Limited.warning == "Limited range: blacks may look washed out")
+        #expect(ycc422Limited.warning == "YCbCr 4:2:2: colored text is less sharp")
+    }
+
+    @Test func recommendsFullRangeRGBWithTheDeepestColor() {
+        #expect(ColorMode.recommended(among: [ycc422Limited, rgb8, ycc444Limited, rgb10]) == rgb10)
+        #expect(ColorMode.recommended(among: [ycc422Limited, ycc444Limited]) == nil)
+    }
+}
+
 struct BrightnessKeyTests {
     @Test func decodesBrightnessKeysOnly() {
         #expect(BrightnessKeys.decode(data1: 2 << 16 | 0xA << 8)! == (up: true, isDown: true))
@@ -64,6 +84,58 @@ struct BrightnessKeyTests {
         #expect(BrightnessKeys.nextLevel(from: 0.2, up: false, fine: false, minimum: 0.3) == 0.2)
         #expect(BrightnessKeys.nextLevel(from: 0.2, up: true, fine: false, minimum: 0.3) == 0.3)
         #expect(BrightnessKeys.nextLevel(from: 0.05, up: false, fine: false, minimum: 0) == 0)
+    }
+}
+
+struct ColorChangeTests {
+    private let rgb10 = ColorMode(bitDepth: 10, range: 1, eotf: 0, encoding: 0)
+    private let rgb8 = ColorMode(bitDepth: 8, range: 1, eotf: 0, encoding: 0)
+    private let ycc444Limited = ColorMode(bitDepth: 8, range: 0, eotf: 0, encoding: 1)
+
+    @Test func theWayBackIsTheLastConfirmedMode() {
+        #expect(PendingColorChange.select(rgb8, current: rgb10, pending: nil) == .tryMode(revertingTo: rgb10))
+
+        let pending = PendingColorChange(previous: rgb10, target: rgb8, secondsLeft: 10)
+        // A third mode during the countdown still goes back to the confirmed one, never to the mode on trial.
+        #expect(PendingColorChange.select(ycc444Limited, current: rgb8, pending: pending) == .tryMode(revertingTo: rgb10))
+        // Picking the confirmed mode again is a revert.
+        #expect(PendingColorChange.select(rgb10, current: rgb8, pending: pending) == .revert)
+        #expect(PendingColorChange.select(rgb8, current: rgb8, pending: pending) == .nothing)
+        #expect(PendingColorChange.select(rgb8, current: nil, pending: nil) == .nothing)
+    }
+}
+
+struct ColorPreferenceTests {
+    private let rgb10 = ColorMode(bitDepth: 10, range: 1, eotf: 0, encoding: 0)
+    private let rgb8 = ColorMode(bitDepth: 8, range: 1, eotf: 0, encoding: 0)
+    private let ycc444Limited = ColorMode(bitDepth: 8, range: 0, eotf: 0, encoding: 1)
+    private let hdr10 = ColorMode(bitDepth: 10, range: 1, eotf: 2, encoding: 0)
+
+    @Test func roundTripsThroughStorage() {
+        #expect(ColorMode(storage: rgb8.storage) == rgb8)
+        #expect(ColorMode(storage: [8, 1, 0]) == nil)
+        #expect(ColorMode(storage: [8, 1, 0, -1]) == nil)
+
+        // Values the app does not know survive the trip, and stay apart from the known ones.
+        let unknown = ColorMode(bitDepth: 12, range: 7, eotf: 9, encoding: 5)
+        #expect(ColorMode(storage: unknown.storage) == unknown)
+        #expect(unknown.registers.0 == 0x0000_0007_0000_000C)
+        #expect(unknown.isHDR)
+
+        let preference = ColorPreference(mode: rgb10, offered: [rgb10, rgb8])
+        #expect(ColorPreference(storage: preference.storage) == preference)
+        #expect(ColorPreference(storage: [10, 1, 0, 0]) == nil) // the former format is ignored
+    }
+
+    @Test func restoresOnlyOnTheSameOffer() {
+        let offer = [rgb10, rgb8, ycc444Limited, hdr10]
+        let preference = ColorPreference(mode: rgb10, offered: offer)
+        #expect(preference.restorable(current: ycc444Limited, offered: offer) == rgb10)
+        #expect(preference.restorable(current: rgb10, offered: offer) == nil) // already there
+        // Another cable, port or resolution: not known to work there.
+        #expect(preference.restorable(current: ycc444Limited, offered: [rgb8, ycc444Limited]) == nil)
+        // Never across dynamic ranges.
+        #expect(preference.restorable(current: hdr10, offered: offer) == nil)
     }
 }
 

@@ -16,10 +16,33 @@ enum BrightnessControl: Equatable {
     case unavailable
 }
 
+struct PendingColorChange: Equatable {
+    var previous: ColorMode
+    var target: ColorMode
+    var secondsLeft: Int
+
+    enum Selection: Equatable {
+        case nothing
+        /// Back to the confirmed mode, as with Revert.
+        case revert
+        /// Try the mode, with a countdown back to the confirmed one.
+        case tryMode(revertingTo: ColorMode)
+    }
+
+    /// During a countdown, the way back stays the last confirmed mode, never the one on trial.
+    static func select(_ mode: ColorMode, current: ColorMode?, pending: PendingColorChange?) -> Selection {
+        guard let current, mode != current else { return .nothing }
+        let confirmed = pending?.previous ?? current
+        return mode == confirmed ? .revert : .tryMode(revertingTo: confirmed)
+    }
+}
+
 /// State and actions for one display.
 @MainActor
 @Observable
 final class DisplayController: Identifiable {
+    static let colorRevertDelay = 15
+
     let id: CGDirectDisplayID
     let isBuiltin: Bool
     private(set) var name: String
@@ -40,6 +63,15 @@ final class DisplayController: Identifiable {
     private(set) var isInstallingOverride = false
     private(set) var overrideError: String?
 
+    private(set) var refreshRates: [Double] = []
+    private(set) var currentRefreshRate: Double?
+
+    private(set) var colorModes: [ColorMode] = []
+    private(set) var currentColorIndex: Int?
+    private(set) var hdrSupported = false
+    private(set) var hdrEnabled = false
+    private(set) var pendingColorChange: PendingColorChange?
+
     @ObservationIgnored private(set) var ddc: DDCChannel?
     /// Key of what is remembered for this display.
     private let identity: String
@@ -49,6 +81,16 @@ final class DisplayController: Identifiable {
     @ObservationIgnored private var modeInfos: [ModeInfo] = []
     @ObservationIgnored private var lastBrightnessChange: ContinuousClock.Instant?
     @ObservationIgnored private var probeTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var revertTask: Task<Void, Never>?
+    /// What the remembered link mode depends on, as last seen: a change is a chance to restore it.
+    @ObservationIgnored private var restoreContext: RestoreContext?
+    @ObservationIgnored private var restoreAfterWakeUntil: ContinuousClock.Instant?
+
+    private struct RestoreContext: Equatable {
+        var offered: [ColorMode]
+        var isHDR: Bool?
+    }
 
     init(id: CGDirectDisplayID, ddc: DDCChannel?, onChannelFailure: @escaping () -> Void) {
         let isBuiltin = CGDisplayIsBuiltin(id) != 0
@@ -74,6 +116,8 @@ final class DisplayController: Identifiable {
         let current = CGDisplayCopyDisplayMode(id).map(ModeInfo.init)
         resolution = ResolutionPlanner.plan(modes: modeInfos, current: current)
         requestedResolutionIndex = nil
+        refreshRates = current.map { RefreshRates.available(in: modeInfos, for: $0) } ?? []
+        currentRefreshRate = current.map { RefreshRates.rounded($0.refreshRate) }
 
         // Only changes on install and when the display is attached again, both of which reload.
         overrideStatus = ResolutionOverride.Target(display: id, plan: resolution)
@@ -84,20 +128,35 @@ final class DisplayController: Identifiable {
             SoftwareDimming.apply(brightness, to: id)
         }
         refresh()
+        finishInterruptedRevert()
     }
 
-    /// Re-reads what can change without a reconfiguration notification: the brightness.
+    /// Re-reads what can change without a reconfiguration notification: link mode, HDR, brightness.
     /// Called when the menu opens.
     func refresh() {
+        let colors = ColorModes.list(for: id)
+        colorModes = colors.modes
+        currentColorIndex = colors.current
+        hdrSupported = ColorModes.supportsHDR(id)
+        hdrEnabled = ColorModes.isHDREnabled(id)
+        restoreColorModeIfNeeded()
         updateBrightnessControl()
         refreshBrightness()
     }
 
-    /// The display went away.
+    /// The display went away. Its color countdown keeps running: a link mode the display cannot show may drop it
+    /// for a moment, and the manager hands this controller back if it returns.
     func retire() {
         probeTask?.cancel()
         probeTask = nil
+        reloadTask?.cancel()
+        reloadTask = nil
         SoftwareDimming.forget(id)
+    }
+
+    /// After a sleep, macOS may fall back to its default link mode a moment after the display wakes up.
+    func didWake() {
+        restoreAfterWakeUntil = ContinuousClock.now + .seconds(6)
     }
 
     // MARK: Brightness
@@ -278,6 +337,16 @@ final class DisplayController: Identifiable {
         }
     }
 
+    func setRefreshRate(_ rate: Double) {
+        guard let current = CGDisplayCopyDisplayMode(id).map(ModeInfo.init),
+              let index = RefreshRates.modeIndex(in: modeInfos, for: current, rate: rate),
+              modes.indices.contains(index) else {
+            Log.display.error("No \(rate) Hz mode at the current size of display \(self.id)")
+            return
+        }
+        Displays.apply(modes[index], to: id)
+    }
+
     // MARK: Resolution override
 
     func installOverride() {
@@ -295,6 +364,142 @@ final class DisplayController: Identifiable {
             }
             isInstallingOverride = false
             reload()
+        }
+    }
+
+    // MARK: Color mode and HDR
+
+    var currentColorMode: ColorMode? {
+        currentColorIndex.flatMap { colorModes.indices.contains($0) ? colorModes[$0] : nil }
+    }
+
+    /// Set when the active link mode degrades the picture and a better one is available.
+    var colorWarning: (message: String, better: ColorMode)? {
+        guard let current = currentColorMode, let message = current.warning,
+              let better = ColorMode.recommended(among: selectableColorModes), better != current else { return nil }
+        return (message, better)
+    }
+
+    /// With an HDR switch available, the picker only lists modes of the current dynamic range.
+    var selectableColorModes: [ColorMode] {
+        guard hdrSupported else { return colorModes }
+        let current = currentColorMode
+        return colorModes.filter { $0.isHDR == hdrEnabled || $0 == current }
+    }
+
+    /// Switches the link mode, then reverts automatically unless the user keeps it:
+    /// a mode the display cannot show would otherwise leave it black.
+    func selectColorMode(_ mode: ColorMode) {
+        switch PendingColorChange.select(mode, current: currentColorMode, pending: pendingColorChange) {
+        case .nothing:
+            break
+        case .revert:
+            revertColorMode()
+        case let .tryMode(revertingTo: previous):
+            guard ColorModes.apply(mode, to: id) else {
+                Log.display.error("Could not switch display \(self.id) to \(mode.label, privacy: .public)")
+                return
+            }
+            startRevertCountdown(previous: previous, target: mode)
+            reloadSoon()
+        }
+    }
+
+    /// The kept mode is remembered for this display and the modes it offers now, and restored when it comes back
+    /// on the same link.
+    func keepColorMode() {
+        guard let pending = pendingColorChange else { return }
+        endColorCountdown()
+        let preference = ColorPreference(mode: pending.target, offered: colorModes)
+        UserDefaults.standard.set(preference.storage, forKey: colorPreferenceKey(hdr: pending.target.isHDR))
+    }
+
+    func revertColorMode() {
+        guard let pending = pendingColorChange else { return }
+        revertTask?.cancel()
+        revertTask = nil
+        guard ColorModes.apply(pending.previous, to: id) else {
+            // The display is away (a link it cannot show may drop it): revert when it comes back.
+            pendingColorChange?.secondsLeft = 0
+            Log.display.error("Could not revert display \(self.id) to \(pending.previous.label, privacy: .public)")
+            return
+        }
+        pendingColorChange = nil
+        reloadSoon()
+    }
+
+    func setHDR(_ enabled: Bool) {
+        // The switch changes the link mode anyway: a mode on trial is dropped, not kept.
+        endColorCountdown()
+        guard ColorModes.setHDR(enabled, for: id) else {
+            Log.display.error("Could not turn HDR \(enabled ? "on" : "off", privacy: .public) on display \(self.id)")
+            return
+        }
+        hdrEnabled = enabled
+        reloadSoon()
+    }
+
+    /// One preference per dynamic range.
+    private func colorPreferenceKey(hdr: Bool) -> String {
+        "colorMode.\(identity).\(hdr ? "hdr" : "sdr")"
+    }
+
+    /// Applies the remembered link mode once per context (the display is attached, switches dynamic range, or runs
+    /// at another resolution) and once in the seconds after a wake. Never while a change waits for confirmation.
+    private func restoreColorModeIfNeeded() {
+        let context = RestoreContext(offered: colorModes, isHDR: currentColorMode?.isHDR)
+        let isNewContext = context != restoreContext
+        restoreContext = context
+        let isAfterWake = restoreAfterWakeUntil.map { ContinuousClock.now < $0 } ?? false
+        guard isNewContext || isAfterWake, pendingColorChange == nil, let current = currentColorMode,
+              let preference = ColorPreference(storage: UserDefaults.standard.object(forKey: colorPreferenceKey(hdr: current.isHDR))),
+              let mode = preference.restorable(current: current, offered: colorModes) else { return }
+        restoreAfterWakeUntil = nil
+        if ColorModes.apply(mode, to: id) {
+            reloadSoon()
+        } else {
+            Log.display.error("Could not restore \(mode.label, privacy: .public) on display \(self.id)")
+        }
+    }
+
+    /// A revert that could not reach the display while it was away.
+    private func finishInterruptedRevert() {
+        guard let pending = pendingColorChange, pending.secondsLeft == 0, revertTask == nil else { return }
+        if colorModes.contains(pending.previous) {
+            revertColorMode()
+        } else {
+            endColorCountdown()
+        }
+    }
+
+    private func endColorCountdown() {
+        revertTask?.cancel()
+        revertTask = nil
+        pendingColorChange = nil
+    }
+
+    private func startRevertCountdown(previous: ColorMode, target: ColorMode) {
+        revertTask?.cancel()
+        pendingColorChange = PendingColorChange(previous: previous, target: target, secondsLeft: Self.colorRevertDelay)
+        revertTask = Task {
+            while let pending = pendingColorChange, pending.secondsLeft > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                pendingColorChange?.secondsLeft -= 1
+            }
+            if !Task.isCancelled { revertColorMode() }
+        }
+    }
+
+    /// Link mode changes settle asynchronously and do not always post a screen-parameters notification.
+    private func reloadSoon() {
+        reloadTask?.cancel()
+        reloadTask = Task {
+            for delay in [600, 1500] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                if Task.isCancelled { return }
+                reload()
+            }
         }
     }
 }

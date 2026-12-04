@@ -8,7 +8,8 @@ struct PixelsMattersApp: App {
         MenuBarExtra {
             MenuView(manager: manager)
         } label: {
-            Image(systemName: "display")
+            // Also tells that Keep or Revert waits in the menu, should it close during a color change.
+            Image(systemName: manager.hasPendingColorChange ? "clock.arrow.circlepath" : "display")
                 .accessibilityLabel("PixelsMatters")
         }
         .menuBarExtraStyle(.window)

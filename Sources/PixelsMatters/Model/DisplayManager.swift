@@ -10,6 +10,14 @@ final class DisplayManager {
     /// An external display could use the brightness keys, but the Accessibility permission is missing.
     private(set) var needsKeysPermission = false
 
+    /// A color change waits for Keep or Revert.
+    var hasPendingColorChange: Bool {
+        displays.contains { $0.pendingColorChange != nil }
+    }
+
+    /// Displays that went away during a color change. Their countdown still runs, and they are reused if the
+    /// display comes back: a link mode it cannot show may drop it for a moment.
+    @ObservationIgnored private var parked: [DisplayController] = []
     /// DDC channels by framebuffer registry path, from the last scan.
     @ObservationIgnored private var channels: [String: DDCChannel] = [:]
     @ObservationIgnored private var scanTask: Task<Void, Never>?
@@ -44,7 +52,7 @@ final class DisplayManager {
     func reload() {
         let ids = Displays.activeIDs()
         let previousIDs = Set(displays.map(\.id))
-        let known = displays
+        let known = displays + parked
 
         displays = ids.map { id in
             let channel = channel(for: id)
@@ -60,6 +68,7 @@ final class DisplayManager {
 
         let gone = known.filter { !ids.contains($0.id) }
         gone.forEach { $0.retire() }
+        parked = gone.filter { $0.pendingColorChange != nil }
 
         updateKeys()
         scanChannels()
@@ -87,6 +96,7 @@ final class DisplayManager {
     }
 
     private func didWake() {
+        for display in displays { display.didWake() }
         reload()
         followUpSoon()
     }
