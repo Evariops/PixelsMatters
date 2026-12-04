@@ -88,6 +88,15 @@ final class DisplayController: Identifiable {
         }
     }
 
+    /// External displays macOS cannot dim itself: the keyboard brightness keys are ours to handle.
+    var handlesBrightnessKeys: Bool {
+        guard !isBuiltin else { return false }
+        switch brightnessControl {
+        case .ddc, .software: return true
+        case .displayServices, .detecting, .unavailable: return false
+        }
+    }
+
     var usesDisplayServices: Bool { brightnessControl == .displayServices }
 
     /// Lowest level the slider and the keys reach.

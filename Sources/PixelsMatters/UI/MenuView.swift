@@ -49,6 +49,20 @@ private struct Footer: View {
             Divider()
                 .padding(.leading, 8)
                 .padding(.trailing, FooterButtons.width + 8)
+            if manager.needsKeysPermission {
+                HStack(spacing: 6) {
+                    Image(systemName: "keyboard")
+                        .foregroundStyle(.secondary)
+                    Text("Brightness keys for external displays")
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button("Allow") { manager.requestKeysPermission() }
+                        .glassChip(isOn: false)
+                        .help("macOS needs Accessibility access so that F1/F2 adjust the display under the pointer.")
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+            }
             HStack(spacing: 0) {
                 Spacer()
                 FooterButtons()

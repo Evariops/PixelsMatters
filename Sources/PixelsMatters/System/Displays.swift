@@ -29,6 +29,13 @@ enum Displays {
         return "\(key)@\(location)"
     }
 
+    /// The display under the mouse pointer.
+    static func underPointer() -> CGDirectDisplayID? {
+        let location = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(location, $0.frame, false) }
+        return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
     /// The main display is the one at the origin of the global coordinate space:
     /// shift every display so that the chosen one lands on (0, 0).
     @discardableResult

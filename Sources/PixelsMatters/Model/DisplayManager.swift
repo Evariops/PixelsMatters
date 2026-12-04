@@ -7,14 +7,21 @@ import Observation
 @Observable
 final class DisplayManager {
     private(set) var displays: [DisplayController] = []
+    /// An external display could use the brightness keys, but the Accessibility permission is missing.
+    private(set) var needsKeysPermission = false
 
     /// DDC channels by framebuffer registry path, from the last scan.
     @ObservationIgnored private var channels: [String: DDCChannel] = [:]
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var lastFailureScan: ContinuousClock.Instant?
     @ObservationIgnored private var followUp: Task<Void, Never>?
+    @ObservationIgnored private var keys: BrightnessKeys?
+    @ObservationIgnored private var permissionPoll: Task<Void, Never>?
 
     init() {
+        keys = BrightnessKeys { [weak self] up, fine in
+            self?.handleBrightnessKey(up: up, fine: fine) ?? false
+        }
         reload()
         // The manager lives as long as the app: its observers are never removed.
         let center = NotificationCenter.default
@@ -54,6 +61,7 @@ final class DisplayManager {
         let gone = known.filter { !ids.contains($0.id) }
         gone.forEach { $0.retire() }
 
+        updateKeys()
         scanChannels()
         if Set(ids) != previousIDs { followUpSoon() }
     }
@@ -62,6 +70,7 @@ final class DisplayManager {
     /// and a sleep may have replaced the DDC services.
     func refresh() {
         for display in displays { display.refresh() }
+        updateKeys()
         scanChannels()
     }
 
@@ -121,5 +130,46 @@ final class DisplayManager {
         if let last = lastFailureScan, ContinuousClock.now - last < .seconds(2) { return }
         lastFailureScan = ContinuousClock.now
         scanChannels()
+    }
+
+    // MARK: Brightness keys
+
+    /// The keys act on the display under the pointer; macOS keeps the ones it can dim itself.
+    private func handleBrightnessKey(up: Bool, fine: Bool) -> Bool {
+        guard let id = Displays.underPointer(),
+              let display = displays.first(where: { $0.id == id }), display.handlesBrightnessKeys else { return false }
+        let level = BrightnessKeys.nextLevel(
+            from: display.brightness, up: up, fine: fine, minimum: display.minimumBrightness
+        )
+        display.setBrightness(level)
+        BrightnessHUD.show(level: level, on: id)
+        return true
+    }
+
+    /// Runs the key tap while an external display needs it and the permission allows it.
+    private func updateKeys() {
+        guard let keys else { return }
+        let useful = displays.contains { $0.handlesBrightnessKeys }
+        if useful, BrightnessKeys.isTrusted {
+            keys.start()
+        } else {
+            // Also when the permission was withdrawn: the tap no longer sees the keys.
+            keys.stop()
+        }
+        needsKeysPermission = useful && !keys.isRunning
+    }
+
+    func requestKeysPermission() {
+        BrightnessKeys.requestPermission()
+        // The grant happens in System Settings: check back for a couple of minutes.
+        permissionPoll?.cancel()
+        permissionPoll = Task {
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+                updateKeys()
+                if !needsKeysPermission { return }
+            }
+        }
     }
 }

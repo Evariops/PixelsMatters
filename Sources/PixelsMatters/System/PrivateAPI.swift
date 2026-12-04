@@ -18,6 +18,12 @@ enum PrivateAPI {
         return unsafeBitCast(symbol, to: T.self)
     }
 
+    // MARK: Version gate
+
+    /// The macOS versions whose frameworks the signatures below were checked against.
+    static let verifiedMajorVersions = 27...27
+    static let isVerifiedSystem = verifiedMajorVersions.contains(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+
     // MARK: DisplayServices (built-in and Apple-controlled displays)
 
     typealias CanChangeBrightnessFn = @convention(c) (CGDirectDisplayID) -> Bool
