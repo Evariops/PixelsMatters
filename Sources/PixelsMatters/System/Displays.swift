@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import os
 
-/// Public CoreGraphics calls: enumeration and arrangement.
+/// Public CoreGraphics calls: enumeration, resolution and arrangement.
 enum Displays {
     static func activeIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
@@ -36,6 +36,19 @@ enum Displays {
         return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
+    /// All modes, including the HiDPI ones that macOS hides without this option.
+    static func modes(of display: CGDirectDisplayID) -> [CGDisplayMode] {
+        let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+        return (CGDisplayCopyAllDisplayModes(display, options) as? [CGDisplayMode]) ?? []
+    }
+
+    @discardableResult
+    static func apply(_ mode: CGDisplayMode, to display: CGDirectDisplayID) -> Bool {
+        configure("Mode \(mode.width)×\(mode.height) at \(mode.refreshRate) Hz on display \(display)") {
+            CGConfigureDisplayWithDisplayMode($0, display, mode, nil)
+        }
+    }
+
     /// The main display is the one at the origin of the global coordinate space:
     /// shift every display so that the chosen one lands on (0, 0).
     @discardableResult
@@ -67,6 +80,21 @@ enum Displays {
             Log.display.error("\(change, privacy: .public) failed: CGError \(error.rawValue)")
         }
         return error == .success
+    }
+}
+
+extension ModeInfo {
+    init(_ mode: CGDisplayMode) {
+        self.init(
+            id: mode.ioDisplayModeID,
+            width: mode.width,
+            height: mode.height,
+            pixelWidth: mode.pixelWidth,
+            pixelHeight: mode.pixelHeight,
+            refreshRate: mode.refreshRate,
+            ioFlags: mode.ioFlags,
+            isUsable: mode.isUsableForDesktopGUI()
+        )
     }
 }
 

@@ -10,6 +10,7 @@ struct DisplayCard: View {
             header
             VStack(alignment: .leading, spacing: 4) {
                 BrightnessRow(display: display)
+                ResolutionRow(display: display)
             }
             .padding(.horizontal, 6)
         }
@@ -72,6 +73,85 @@ private struct BrightnessRow: View {
         case .software: "This display has no brightness control: dimmed in software."
         case .unavailable: "This display offers no way to change its brightness."
         case .detecting, .displayServices, .ddc: ""
+        }
+    }
+}
+
+private struct ResolutionRow: View {
+    let display: DisplayController
+    /// Position while dragging; the mode is only applied on release.
+    @State private var dragFraction: Double?
+
+    private var plan: ResolutionPlan { display.resolution }
+    private var settledIndex: Int { display.requestedResolutionIndex ?? plan.currentIndex ?? 0 }
+    private var shownIndex: Int { dragFraction.map { plan.index(nearest: $0) } ?? settledIndex }
+
+    var body: some View {
+        if !plan.steps.isEmpty {
+            ControlRow(icon: "arrow.up.left.and.arrow.down.right", value: percent(at: shownIndex)) {
+                if plan.steps.count > 1 {
+                    GlassSlider(
+                        value: Binding(get: { dragFraction ?? plan.position(of: settledIndex) }, set: { dragFraction = $0 }),
+                        accessibilityTitle: "Resolution",
+                        accessibilityValue: "\(size(at: settledIndex)), \(percent(at: settledIndex))",
+                        landmarks: plan.sharpPositions,
+                        // One notch at a time, whatever the gap between notches.
+                        adjust: { up in display.applyResolution(at: settledIndex + (up ? 1 : -1)) },
+                        onEditingChanged: { editing in
+                            guard !editing, dragFraction != nil else { return }
+                            let index = shownIndex
+                            dragFraction = nil
+                            display.applyResolution(at: index)
+                        }
+                    ) {
+                        SharpnessLabel(size: size(at: shownIndex), sharpness: plan.sharpness(of: step(at: shownIndex)))
+                    }
+                } else {
+                    Text(size(at: 0))
+                        .font(.system(size: 11, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func step(at index: Int) -> ResolutionStep {
+        plan.steps[min(max(0, index), plan.steps.count - 1)]
+    }
+
+    /// Shown in the bubble, while hovering or dragging.
+    private func size(at index: Int) -> String {
+        let step = step(at: index)
+        return "\(step.width) × \(step.height)"
+    }
+
+    private func percent(at index: Int) -> String {
+        let step = step(at: index)
+        return plan.isNative(step) ? "native" : "\(plan.percent(of: step))%"
+    }
+}
+
+/// "3312 × 1863 ● softened": the size, and how crisp it renders on this panel.
+private struct SharpnessLabel: View {
+    let size: String
+    let sharpness: Sharpness
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(size)
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+            Text(sharpness.label)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var color: Color {
+        switch sharpness {
+        case .sharp: .green
+        case .softened: .yellow
+        case .blurry: .orange
         }
     }
 }

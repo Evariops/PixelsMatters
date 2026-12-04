@@ -31,11 +31,17 @@ final class DisplayController: Identifiable {
     /// False when the monitor accepts DDC writes but never reported its level.
     private(set) var isBrightnessKnown = true
 
+    private(set) var resolution: ResolutionPlan = .empty
+    /// Notch just picked by the user, shown until macOS reports the new mode.
+    private(set) var requestedResolutionIndex: Int?
+
     @ObservationIgnored private(set) var ddc: DDCChannel?
     /// Key of what is remembered for this display.
     private let identity: String
     /// Called when DDC writes fail: macOS may have replaced the service without a reconfiguration.
     private let onChannelFailure: () -> Void
+    @ObservationIgnored private var modes: [CGDisplayMode] = []
+    @ObservationIgnored private var modeInfos: [ModeInfo] = []
     @ObservationIgnored private var lastBrightnessChange: ContinuousClock.Instant?
     @ObservationIgnored private var probeTask: Task<Void, Never>?
 
@@ -52,11 +58,17 @@ final class DisplayController: Identifiable {
 
     // MARK: Refresh
 
-    /// Re-reads what a reconfiguration can change (arrangement), then everything `refresh` reads.
+    /// Re-reads what a reconfiguration can change (modes, arrangement), then everything `refresh` reads.
     func reload() {
         name = Displays.name(of: id)
         isMain = CGDisplayIsMain(id) != 0
         origin = CGDisplayBounds(id).origin
+
+        modes = Displays.modes(of: id)
+        modeInfos = modes.map(ModeInfo.init)
+        let current = CGDisplayCopyDisplayMode(id).map(ModeInfo.init)
+        resolution = ResolutionPlanner.plan(modes: modeInfos, current: current)
+        requestedResolutionIndex = nil
 
         // A reconfiguration restores the gamma tables.
         if brightnessControl == .software, brightness < 1 {
@@ -238,4 +250,22 @@ final class DisplayController: Identifiable {
     }
 
     private var rememberedBrightnessKey: String { "brightness.\(identity)" }
+
+    // MARK: Resolution
+
+    func applyResolution(at index: Int) {
+        guard resolution.steps.indices.contains(index) else { return }
+        guard index != resolution.currentIndex else {
+            requestedResolutionIndex = nil
+            return
+        }
+        let step = resolution.steps[index]
+        guard modes.indices.contains(step.modeIndex) else { return }
+        let mode = modes[step.modeIndex]
+        requestedResolutionIndex = index
+        // Reconfiguring blocks for a moment: let the slider settle on its notch first.
+        Task {
+            if !Displays.apply(mode, to: id) { requestedResolutionIndex = nil }
+        }
+    }
 }
