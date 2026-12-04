@@ -215,7 +215,7 @@ private struct SharpnessLabel: View {
     }
 }
 
-/// Color mode, HDR and refresh rate, as chips. Each one only when the display offers a choice.
+/// Preset, color mode, HDR and refresh rate, as chips. Each one only when the display offers a choice.
 private struct OptionsRow: View {
     let display: DisplayController
 
@@ -239,10 +239,13 @@ private struct OptionsRow: View {
         }
     }
 
-    private var hasLeadingChips: Bool { display.selectableColorModes.count > 1 }
+    private var hasLeadingChips: Bool { !display.presets.isEmpty || display.selectableColorModes.count > 1 }
     private var hasTrailingChips: Bool { display.hdrSupported || display.refreshRates.count > 1 }
 
     @ViewBuilder private var leadingChips: some View {
+        if !display.presets.isEmpty {
+            presetMenu
+        }
         if display.selectableColorModes.count > 1, let current = display.currentColorMode {
             colorMenu(modes: display.selectableColorModes, current: current)
         }
@@ -256,6 +259,21 @@ private struct OptionsRow: View {
         if display.refreshRates.count > 1, let current = display.currentRefreshRate {
             rateMenu(current: current)
         }
+    }
+
+    private var presetMenu: some View {
+        Menu(display.activePreset?.shortName ?? "Preset") {
+            ForEach(display.presets, id: \.self) { preset in
+                Toggle(preset.name, isOn: Binding(
+                    get: { preset.index == display.activePreset?.index },
+                    set: { if $0 { display.selectPreset(preset) } }
+                ))
+            }
+        }
+        .menuStyle(.button)
+        .glassChip(isOn: false)
+        .fixedSize()
+        .help(display.activePreset?.name ?? "")
     }
 
     private func colorMenu(modes: [ColorMode], current: ColorMode) -> some View {

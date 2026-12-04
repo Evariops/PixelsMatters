@@ -66,6 +66,11 @@ final class DisplayController: Identifiable {
     private(set) var refreshRates: [Double] = []
     private(set) var currentRefreshRate: Double?
 
+    /// Reference modes of XDR panels; empty elsewhere. The list is read once, the active one on each refresh.
+    private(set) var presets: [DisplayPreset] = []
+    private(set) var activePresetIndex: Int?
+    @ObservationIgnored private var presetsLoaded = false
+
     private(set) var colorModes: [ColorMode] = []
     private(set) var currentColorIndex: Int?
     private(set) var hdrSupported = false
@@ -119,6 +124,10 @@ final class DisplayController: Identifiable {
         refreshRates = current.map { RefreshRates.available(in: modeInfos, for: $0) } ?? []
         currentRefreshRate = current.map { RefreshRates.rounded($0.refreshRate) }
 
+        if !presetsLoaded {
+            presets = DisplayPresets.list(for: id)
+            presetsLoaded = true
+        }
         // Only changes on install and when the display is attached again, both of which reload.
         overrideStatus = ResolutionOverride.Target(display: id, plan: resolution)
             .map { ResolutionOverride.status(of: $0, display: id) }
@@ -131,9 +140,10 @@ final class DisplayController: Identifiable {
         finishInterruptedRevert()
     }
 
-    /// Re-reads what can change without a reconfiguration notification: link mode, HDR, brightness.
+    /// Re-reads what can change without a reconfiguration notification: link mode, HDR, preset, brightness.
     /// Called when the menu opens.
     func refresh() {
+        activePresetIndex = presets.isEmpty ? nil : DisplayPresets.activeIndex(of: id)
         let colors = ColorModes.list(for: id)
         colorModes = colors.modes
         currentColorIndex = colors.current
@@ -345,6 +355,22 @@ final class DisplayController: Identifiable {
             return
         }
         Displays.apply(modes[index], to: id)
+    }
+
+    // MARK: Presets
+
+    var activePreset: DisplayPreset? {
+        presets.first { $0.index == activePresetIndex }
+    }
+
+    func selectPreset(_ preset: DisplayPreset) {
+        guard preset.index != activePresetIndex else { return }
+        guard DisplayPresets.activate(preset, on: id) else {
+            Log.display.error("Could not activate preset \(preset.name, privacy: .public) on display \(self.id)")
+            return
+        }
+        activePresetIndex = preset.index
+        reloadSoon()
     }
 
     // MARK: Resolution override

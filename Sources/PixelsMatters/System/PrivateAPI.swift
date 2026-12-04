@@ -61,6 +61,19 @@ enum PrivateAPI {
     static let getLinkDescriptions = resolveVerified(skyLight, "SLSGetDisplayOutputModeLinkDescriptions", as: GetLinkDescriptionsFn.self)
     static let setOutputMode = resolveVerified(skyLight, "SLSSetDisplayOutputMode", as: SetOutputModeFn.self)
 
+    // MARK: SkyLight display presets (reference modes of XDR panels)
+
+    typealias PresetIndexFn = @convention(c) (CGDirectDisplayID) -> Int32
+    typealias CopyPresetFn = @convention(c) (CGDirectDisplayID, Int) -> Unmanaged<CFDictionary>?
+    typealias PresetValidFn = @convention(c) (CGDirectDisplayID, Int) -> Bool
+    typealias SetPresetFn = @convention(c) (CGDirectDisplayID, Int) -> Int32
+
+    static let presetCount = resolve(skyLight, "SLSDisplayGetPresetCount", as: PresetIndexFn.self)
+    static let activePresetIndex = resolve(skyLight, "SLSDisplayGetActivePresetIndex", as: PresetIndexFn.self)
+    static let copyPreset = resolve(skyLight, "SLSDisplayCopyPreset", as: CopyPresetFn.self)
+    static let isPresetValid = resolve(skyLight, "SLSDisplayIsPresetValid", as: PresetValidFn.self)
+    static let setActivePresetIndex = resolve(skyLight, "SLSDisplaySetActivePresetIndex", as: SetPresetFn.self)
+
     // MARK: CoreDisplay
 
     typealias CreateInfoDictionaryFn = @convention(c) (CGDirectDisplayID) -> Unmanaged<CFDictionary>?

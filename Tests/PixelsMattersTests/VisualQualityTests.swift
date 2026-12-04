@@ -64,6 +64,20 @@ struct LinkQualityTests {
     }
 }
 
+struct PresetTests {
+    @Test(arguments: [
+        ("Apple XDR Display (P3-1600 nits)", "P3-1600 nits"),
+        ("Apple Display (P3-600 nits)", "P3-600 nits"),
+        ("HDR Video (P3-ST 2084)", "HDR Video"),
+        ("Photography (P3-D65)", "Photography"),
+        ("Internet & Web (sRGB)", "Internet & Web"),
+        ("Custom", "Custom"),
+    ])
+    func shortNames(name: String, short: String) {
+        #expect(DisplayPreset(index: 0, name: name).shortName == short)
+    }
+}
+
 struct BrightnessKeyTests {
     @Test func decodesBrightnessKeysOnly() {
         #expect(BrightnessKeys.decode(data1: 2 << 16 | 0xA << 8)! == (up: true, isDown: true))
