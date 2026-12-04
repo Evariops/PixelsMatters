@@ -4,7 +4,12 @@ export DEVELOPER_DIR
 
 APP := build/PixelsMatters.app
 
-.PHONY: app run install test dump clean
+# Signed with a stable local identity, the app keeps its Accessibility permission across rebuilds.
+# Without one (see `make identity`), it is signed ad hoc and macOS forgets the permission at each build.
+IDENTITY := PixelsMatters
+SIGN := $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(IDENTITY)"' && echo '$(IDENTITY)' || echo -)
+
+.PHONY: app run install test dump clean identity
 
 app:
 	swift build -c release
@@ -12,7 +17,7 @@ app:
 	mkdir -p $(APP)/Contents/MacOS
 	cp "$$(swift build -c release --show-bin-path)/PixelsMatters" $(APP)/Contents/MacOS/
 	cp Resources/Info.plist $(APP)/Contents/
-	codesign --force --sign - $(APP)
+	codesign --force --sign "$(SIGN)" $(APP)
 
 # Wait for the previous instance to exit, or LaunchServices refuses to open the new one (-600).
 run: app
@@ -34,3 +39,13 @@ dump:
 
 clean:
 	rm -rf .build build
+
+# Once per Mac: a self-signed code signing identity in the login keychain, usable by codesign only.
+identity:
+	@if security find-identity -p codesigning | grep -q '"$(IDENTITY)"'; then echo "$(IDENTITY) is already in the keychain"; exit 0; fi; \
+	dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && \
+	printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=$(IDENTITY)\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' > "$$dir/cert.cnf" && \
+	/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$$dir/cert.cnf" -keyout "$$dir/key.pem" -out "$$dir/cert.pem" 2>/dev/null && \
+	/usr/bin/openssl pkcs12 -export -name $(IDENTITY) -inkey "$$dir/key.pem" -in "$$dir/cert.pem" -out "$$dir/identity.p12" -passout pass:transient && \
+	security import "$$dir/identity.p12" -k "$(HOME)/Library/Keychains/login.keychain-db" -P transient -T /usr/bin/codesign && \
+	echo "$(IDENTITY) added to the login keychain"
