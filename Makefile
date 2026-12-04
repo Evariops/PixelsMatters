@@ -4,7 +4,7 @@ export DEVELOPER_DIR
 
 APP := build/PixelsMatters.app
 
-.PHONY: app run install test clean
+.PHONY: app run install test dump clean
 
 app:
 	swift build -c release
@@ -27,6 +27,10 @@ install: app
 
 test:
 	swift test
+
+# What the app sees for each display (read-only).
+dump:
+	swift run PixelsMatters --dump
 
 clean:
 	rm -rf .build build
