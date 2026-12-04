@@ -35,6 +35,11 @@ final class DisplayController: Identifiable {
     /// Notch just picked by the user, shown until macOS reports the new mode.
     private(set) var requestedResolutionIndex: Int?
 
+    /// Our `scale-resolutions` override; nil when it does not apply (no Retina modes, or no reported native size).
+    private(set) var overrideStatus: ResolutionOverride.Status?
+    private(set) var isInstallingOverride = false
+    private(set) var overrideError: String?
+
     @ObservationIgnored private(set) var ddc: DDCChannel?
     /// Key of what is remembered for this display.
     private let identity: String
@@ -58,7 +63,7 @@ final class DisplayController: Identifiable {
 
     // MARK: Refresh
 
-    /// Re-reads what a reconfiguration can change (modes, arrangement), then everything `refresh` reads.
+    /// Re-reads what a reconfiguration can change (modes, arrangement, override), then everything `refresh` reads.
     func reload() {
         name = Displays.name(of: id)
         isMain = CGDisplayIsMain(id) != 0
@@ -69,6 +74,10 @@ final class DisplayController: Identifiable {
         let current = CGDisplayCopyDisplayMode(id).map(ModeInfo.init)
         resolution = ResolutionPlanner.plan(modes: modeInfos, current: current)
         requestedResolutionIndex = nil
+
+        // Only changes on install and when the display is attached again, both of which reload.
+        overrideStatus = ResolutionOverride.Target(display: id, plan: resolution)
+            .map { ResolutionOverride.status(of: $0, display: id) }
 
         // A reconfiguration restores the gamma tables.
         if brightnessControl == .software, brightness < 1 {
@@ -266,6 +275,26 @@ final class DisplayController: Identifiable {
         // Reconfiguring blocks for a moment: let the slider settle on its notch first.
         Task {
             if !Displays.apply(mode, to: id) { requestedResolutionIndex = nil }
+        }
+    }
+
+    // MARK: Resolution override
+
+    func installOverride() {
+        guard let target = ResolutionOverride.Target(display: id, plan: resolution), !isInstallingOverride else { return }
+        isInstallingOverride = true
+        overrideError = nil
+        Task {
+            do {
+                try await OverrideInstaller.install(target, displayName: name)
+            } catch OverrideInstallError.cancelled {
+                // The user dismissed the authorization dialog.
+            } catch {
+                Log.display.error("Override install: \(error.localizedDescription, privacy: .public)")
+                overrideError = error.localizedDescription
+            }
+            isInstallingOverride = false
+            reload()
         }
     }
 }
