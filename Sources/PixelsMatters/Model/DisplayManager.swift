@@ -8,6 +8,12 @@ import Observation
 final class DisplayManager {
     private(set) var displays: [DisplayController] = []
 
+    /// DDC channels by framebuffer registry path, from the last scan.
+    @ObservationIgnored private var channels: [String: DDCChannel] = [:]
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var lastFailureScan: ContinuousClock.Instant?
+    @ObservationIgnored private var followUp: Task<Void, Never>?
+
     init() {
         reload()
         // The manager lives as long as the app: its observers are never removed.
@@ -15,25 +21,105 @@ final class DisplayManager {
         _ = center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reload() }
         }
+        _ = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            // Undo software dimming.
+            CGDisplayRestoreColorSyncSettings()
+        }
+        // After a sleep, macOS may replace the DDC services and reset link modes without a reconfiguration.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            _ = workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.didWake() }
+            }
+        }
     }
 
     func reload() {
         let ids = Displays.activeIDs()
+        let previousIDs = Set(displays.map(\.id))
         let known = displays
 
         displays = ids.map { id in
+            let channel = channel(for: id)
             if let existing = known.first(where: { $0.id == id }) {
+                existing.attach(channel)
                 existing.reload()
                 return existing
             }
-            return DisplayController(id: id)
+            return DisplayController(id: id, ddc: channel) { [weak self] in self?.channelFailed() }
         }
         // Left to right, as arranged in System Settings.
         .sorted { ($0.origin.x, $0.origin.y) < ($1.origin.x, $1.origin.y) }
+
+        let gone = known.filter { !ids.contains($0.id) }
+        gone.forEach { $0.retire() }
+
+        scanChannels()
+        if Set(ids) != previousIDs { followUpSoon() }
+    }
+
+    /// Called when the menu opens: values may have changed from the keyboard or the monitor's buttons,
+    /// and a sleep may have replaced the DDC services.
+    func refresh() {
+        for display in displays { display.refresh() }
+        scanChannels()
+    }
+
+    /// While the menu is open, follows the brightness keys macOS handles itself (built-in panel, Apple displays).
+    func followSystemBrightness() {
+        for display in displays where display.usesDisplayServices {
+            display.refreshBrightness(readingDDC: false)
+        }
     }
 
     func makeMain(_ display: DisplayController) {
         Displays.makeMain(display.id)
         reload()
+    }
+
+    private func didWake() {
+        reload()
+        followUpSoon()
+    }
+
+    /// A display just plugged in or woken up gets its DDC service a moment later: look again.
+    private func followUpSoon() {
+        followUp?.cancel()
+        followUp = Task {
+            for delay in [1.0, 3.0] {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
+                reload()
+            }
+        }
+    }
+
+    // MARK: DDC channels
+
+    private func channel(for id: CGDirectDisplayID) -> DDCChannel? {
+        DDCDiscovery.framebufferPath(of: id).flatMap { channels[$0] }
+    }
+
+    /// Walks the I/O Registry for DDC services off the main thread (about 10 ms), then hands each display its
+    /// channel. Channels whose service is still registered are reused.
+    private func scanChannels() {
+        guard displays.contains(where: { !$0.isBuiltin }) else { return }
+        let reusable = displays.compactMap { $0.ddc }
+        scanTask?.cancel()
+        scanTask = Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                DDCDiscovery.servicesByFramebuffer(reusing: reusable)
+            }.value
+            guard !Task.isCancelled else { return }
+            channels = found
+            for display in displays { display.attach(channel(for: display.id)) }
+        }
+    }
+
+    /// DDC writes fail when macOS replaced the service without telling: look for the new one, at most every 2 s.
+    private func channelFailed() {
+        if let last = lastFailureScan, ContinuousClock.now - last < .seconds(2) { return }
+        lastFailureScan = ContinuousClock.now
+        scanChannels()
     }
 }

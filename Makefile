@@ -4,7 +4,7 @@ export DEVELOPER_DIR
 
 APP := build/PixelsMatters.app
 
-.PHONY: app run install clean
+.PHONY: app run install test clean
 
 app:
 	swift build -c release
@@ -24,6 +24,9 @@ install: app
 	rm -rf /Applications/PixelsMatters.app
 	cp -R $(APP) /Applications/
 	open /Applications/PixelsMatters.app
+
+test:
+	swift test
 
 clean:
 	rm -rf .build build

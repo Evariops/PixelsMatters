@@ -8,6 +8,10 @@ struct DisplayCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
+            VStack(alignment: .leading, spacing: 4) {
+                BrightnessRow(display: display)
+            }
+            .padding(.horizontal, 6)
         }
     }
 
@@ -34,5 +38,40 @@ struct DisplayCard: View {
         .padding(.trailing, 4)
         .frame(height: 28)
         .glassEffect(.regular, in: .capsule)
+    }
+}
+
+private struct BrightnessRow: View {
+    let display: DisplayController
+
+    var body: some View {
+        ControlRow(icon: display.brightness < 0.5 ? "sun.min" : "sun.max", value: value) {
+            // The slider spans what the display can do: from 30% in software, from (nearly) 0 in hardware.
+            GlassSlider(
+                value: Binding(
+                    get: { (display.brightness - lowest) / (1 - lowest) },
+                    set: { display.setBrightness(lowest + $0 * (1 - lowest)) }
+                ),
+                accessibilityTitle: "Brightness",
+                accessibilityValue: value
+            )
+            .disabled(!display.isBrightnessAvailable)
+        }
+        .help(help)
+    }
+
+    private var lowest: Double { display.minimumBrightness }
+
+    private var value: String {
+        guard display.isBrightnessAvailable, display.isBrightnessKnown else { return "–" }
+        return "\(Int((display.brightness * 100).rounded()))%"
+    }
+
+    private var help: String {
+        switch display.brightnessControl {
+        case .software: "This display has no brightness control: dimmed in software."
+        case .unavailable: "This display offers no way to change its brightness."
+        case .detecting, .displayServices, .ddc: ""
+        }
     }
 }

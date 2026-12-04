@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuView: View {
     let manager: DisplayManager
+    @State private var isOpen = false
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
@@ -16,6 +17,26 @@ struct MenuView: View {
         }
         .padding(8)
         .frame(width: 320)
+        // The panel is the app's only window: it becomes key each time it opens, and resigns when it closes.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            didOpen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            isOpen = false
+        }
+        // While open, the sliders follow the brightness keys macOS handles itself (built-in panel, Apple displays).
+        .task(id: isOpen) {
+            guard isOpen else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                manager.followSystemBrightness()
+            }
+        }
+    }
+
+    private func didOpen() {
+        manager.refresh()
+        isOpen = true
     }
 }
 
