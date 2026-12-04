@@ -45,6 +45,12 @@ final class DisplayController: Identifiable {
 
     let id: CGDirectDisplayID
     let isBuiltin: Bool
+    /// From the display's EDID. The serial is often 0.
+    let vendorID: UInt32
+    let productID: UInt32
+    let serialNumber: UInt32
+    /// In millimeters; zero when the display does not report it.
+    let physicalSize: CGSize
     private(set) var name: String
     private(set) var isMain = false
     private(set) var origin: CGPoint = .zero
@@ -101,6 +107,10 @@ final class DisplayController: Identifiable {
         let isBuiltin = CGDisplayIsBuiltin(id) != 0
         self.id = id
         self.isBuiltin = isBuiltin
+        self.vendorID = CGDisplayVendorNumber(id)
+        self.productID = CGDisplayModelNumber(id)
+        self.serialNumber = CGDisplaySerialNumber(id)
+        self.physicalSize = CGDisplayScreenSize(id)
         self.name = Displays.name(of: id)
         self.identity = Displays.identity(of: id)
         self.ddc = isBuiltin ? nil : ddc

@@ -153,6 +153,21 @@ struct ColorPreferenceTests {
     }
 }
 
+struct DisplayDetailsTests {
+    @Test func describesThePanel() {
+        // A 27" 4K: 24 × 13.5 inches.
+        #expect(DisplayDetails.panel(width: 3840, height: 2160, millimeters: CGSize(width: 609.6, height: 342.9), isReported: true)
+            == "3840 × 2160 px · 27.5″ · 160 ppi")
+        #expect(DisplayDetails.panel(width: 3024, height: 1964, millimeters: .zero, isReported: false)
+            == "3024 × 1964 px · guessed")
+    }
+
+    @Test func listsTheOtherRefreshRates() {
+        #expect(DisplayDetails.otherRates(current: 60, available: [60]) == nil)
+        #expect(DisplayDetails.otherRates(current: 120, available: [120, 60, 50, 47.95]) == "60, 50, 47.95 Hz")
+    }
+}
+
 struct DDCLevelTests {
     @Test func staysWithinRange() {
         #expect(DDCPacket.level(49, of: 100) == 0.49)

@@ -191,6 +191,32 @@ extension GlassSlider where Bubble == EmptyView {
     }
 }
 
+/// Hands over the window hosting the view, so that window notifications can be told apart.
+struct WindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView { ReportingView(onWindow: onWindow) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class ReportingView: NSView {
+        let onWindow: (NSWindow?) -> Void
+
+        init(onWindow: @escaping (NSWindow?) -> Void) {
+            self.onWindow = onWindow
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Outside SwiftUI's update pass, which may be the one adding the view.
+            let window = window
+            Task { @MainActor in onWindow(window) }
+        }
+    }
+}
+
 extension View {
     /// `.glassProminent` when on, `.glass` otherwise, as a small capsule.
     @ViewBuilder

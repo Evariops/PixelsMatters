@@ -22,5 +22,10 @@ struct PixelsMattersApp: App {
                 .accessibilityLabel("PixelsMatters")
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView(manager: manager)
+        }
+        .windowResizability(.contentSize)
     }
 }

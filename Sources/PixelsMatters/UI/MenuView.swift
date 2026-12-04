@@ -2,6 +2,8 @@ import SwiftUI
 
 struct MenuView: View {
     let manager: DisplayManager
+    /// The panel this view lives in: the settings window posts the same key notifications.
+    @State private var panel: NSWindow?
     @State private var isOpen = false
 
     var body: some View {
@@ -17,12 +19,16 @@ struct MenuView: View {
         }
         .padding(8)
         .frame(width: 320)
-        // The panel is the app's only window: it becomes key each time it opens, and resigns when it closes.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            didOpen()
+        .background(WindowReader { window in
+            panel = window
+            if window?.isKeyWindow == true { didOpen() }
+        })
+        // The panel becomes key each time it opens, and resigns when it closes.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if isPanel(notification) { didOpen() }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            isOpen = false
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
+            if isPanel(notification) { isOpen = false }
         }
         // While open, the sliders follow the brightness keys macOS handles itself (built-in panel, Apple displays).
         .task(id: isOpen) {
@@ -32,6 +38,10 @@ struct MenuView: View {
                 manager.followSystemBrightness()
             }
         }
+    }
+
+    private func isPanel(_ notification: Notification) -> Bool {
+        panel != nil && (notification.object as? NSWindow) === panel
     }
 
     private func didOpen() {
@@ -45,7 +55,7 @@ private struct Footer: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            // Stops short of the corner: the round button has the space above it.
+            // Stops short of the corner: the round buttons have the space above them.
             Divider()
                 .padding(.leading, 8)
                 .padding(.trailing, FooterButtons.width + 8)
@@ -72,13 +82,14 @@ private struct Footer: View {
     }
 }
 
-/// Quit, as a small round button in the panel's corner, with its name to its left while it is hovered.
-/// It sits as far from the right edge as from the bottom one, so that it follows the curve.
+/// Settings and Quit, as small round buttons in the panel's corner, with the hovered one's name to their left.
+/// The corner one sits as far from the right edge as from the bottom one, so that it follows the curve.
 private struct FooterButtons: View {
     static let diameter: CGFloat = 22
     static let spacing: CGFloat = 6
-    static let width = diameter
+    static let width = diameter * 2 + spacing
 
+    @Environment(\.openSettings) private var openSettings
     @State private var label = ""
     @State private var showsLabel = false
 
@@ -87,6 +98,15 @@ private struct FooterButtons: View {
             Text(label)
                 .foregroundStyle(.secondary)
                 .opacity(showsLabel ? 1 : 0)
+            RoundButton(name: "Settings", shortcut: ",", onHover: hover) {
+                // An accessory app's windows open behind the frontmost app unless it is activated.
+                NSApp.activate()
+                openSettings()
+            } symbol: {
+                // Symmetric, so the symbol's bounds are centered on the gear.
+                Image(systemName: "gearshape")
+                    .font(.system(size: 12, weight: .medium))
+            }
             RoundButton(name: "Quit", shortcut: "q", onHover: hover) {
                 NSApp.terminate(nil)
             } symbol: {
