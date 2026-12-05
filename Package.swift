@@ -11,7 +11,7 @@ let package = Package(
         // The app: the menu bar panel and the settings window, around the modules below.
         .executableTarget(
             name: "PixelsMatters",
-            dependencies: ["Design", "Monitors"],
+            dependencies: ["Design", "Monitors", "Switch"],
             swiftSettings: settings
         ),
         // Brightness, resolution, color and main display, per connected display.
@@ -23,6 +23,7 @@ let package = Package(
         // The window switcher: every window, most recently used first, with its thumbnail.
         .target(
             name: "Switch",
+            dependencies: ["Design"],
             swiftSettings: settings
         ),
         // The look the modules share: palette, type and small components.

@@ -1,12 +1,14 @@
 import Design
 import Monitors
+import Switch
 import SwiftUI
 
 struct MenuView: View {
     /// Between the panel's edges and its content.
     static let margin: CGFloat = 16
 
-    let manager: DisplayManager
+    let monitors: DisplayManager
+    let switcher: WindowSwitcher
     /// The panel this view lives in: the settings window posts the same key notifications.
     @State private var panel: NSWindow?
     @State private var isOpen = false
@@ -14,11 +16,11 @@ struct MenuView: View {
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 0) {
-                DisplayList(manager: manager, isOpen: isOpen, margin: Self.margin)
+                DisplayList(manager: monitors, isOpen: isOpen, margin: Self.margin)
                     // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
                     .frame(maxHeight: maxListHeight)
                     .fixedSize(horizontal: false, vertical: true)
-                Footer(manager: manager)
+                Footer(monitors: monitors, switcher: switcher)
             }
         }
         .frame(width: 340)
@@ -33,6 +35,9 @@ struct MenuView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
             if isPanel(notification) { isOpen = false }
         }
+        .onChange(of: isOpen) { _, open in
+            if open { switcher.refreshPermissions() }
+        }
     }
 
     /// The screen's height below the menu bar, less room for the footer.
@@ -46,7 +51,8 @@ struct MenuView: View {
 }
 
 private struct Footer: View {
-    let manager: DisplayManager
+    let monitors: DisplayManager
+    let switcher: WindowSwitcher
 
     var body: some View {
         VStack(spacing: 4) {
@@ -54,20 +60,17 @@ private struct Footer: View {
             Hairline()
                 .padding(.leading, MenuView.margin)
                 .padding(.trailing, FooterButtons.width + FooterButtons.inset * 2)
-            if manager.needsKeysPermission {
-                HStack(spacing: 8) {
-                    Image(systemName: "keyboard")
-                        .foregroundStyle(Palette.secondary)
-                    Text("Brightness keys for external displays")
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button("Allow") { manager.requestKeysPermission() }
-                        .buttonStyle(.flat)
-                        .help("macOS needs Accessibility access so that F1/F2 adjust the display under the pointer.")
-                }
-                .padding(.horizontal, MenuView.margin)
-                .padding(.vertical, 4)
+            if monitors.needsKeysPermission {
+                Notice(
+                    icon: "keyboard", text: "Brightness keys for external displays",
+                    help: "macOS needs Accessibility access so that F1/F2 adjust the display under the pointer."
+                ) { monitors.requestKeysPermission() }
+            }
+            if switcher.needsScreenRecording {
+                Notice(
+                    icon: "rectangle.on.rectangle.angled", text: "Window titles and thumbnails",
+                    help: "macOS needs Screen Recording access so that the window switcher can show your windows."
+                ) { switcher.requestScreenRecording() }
             }
             HStack(spacing: 0) {
                 Spacer()
@@ -76,6 +79,30 @@ private struct Footer: View {
             .padding([.trailing, .bottom], FooterButtons.inset)
         }
         .font(.sans(12))
+    }
+}
+
+/// A permission the app is missing, with the button that asks for it.
+private struct Notice: View {
+    let icon: String
+    let text: String
+    let help: String
+    let allow: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(Palette.secondary)
+            Text(text)
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button("Allow", action: allow)
+                .buttonStyle(.flat)
+                .help(help)
+        }
+        .padding(.horizontal, MenuView.margin)
+        .padding(.vertical, 4)
     }
 }
 

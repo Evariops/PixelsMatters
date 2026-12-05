@@ -1,12 +1,15 @@
 # PixelsMatters
 
-A small menu bar app to control your displays on Apple Silicon: brightness, resolution, color, main display. Nothing else.
+A small menu bar app for the screen on Apple Silicon, in two parts:
 
-It exists because BetterDisplay does everything, and the four settings you actually touch end up buried in submenus.
+- **Monitors**: brightness, resolution, color and main display, for each connected display.
+- **Switch**: a window switcher. Where ⌘-Tab switches apps, it shows every window with its thumbnail and brings forward exactly the one you pick.
 
-## What it does
+Nothing else.
 
-For each connected display:
+## Monitors
+
+It exists because BetterDisplay does everything, and the four settings you actually touch end up buried in submenus. For each connected display:
 
 - **Brightness**. Hardware when possible (built-in panel, DDC/CI on external monitors), over the display's whole range; software dimming otherwise, down to 30%. The keyboard brightness keys work on external monitors too: they adjust the display under the pointer.
 - **Resolution**, one slider from 100% (Retina 1:1) to the panel's native resolution, linear and evenly stepped. Hover or drag to see the exact size and how it renders: sharp, softened (drawn larger, then scaled down) or blurry (drawn smaller, then scaled up). The dots on the slider mark the sharp ones. The mode is applied when you let go.
@@ -14,6 +17,16 @@ For each connected display:
 - **Main display**, in one click.
 
 A new color mode reverts after 15 seconds unless you keep it, so a mode the monitor can't show never leaves you with a black screen; the menu bar icon shows a clock while it waits. A mode you keep is remembered and restored when the display reconnects on the same link (cable, port, resolution), where it is known to work.
+
+## Switch
+
+- Hold ⌥ and press Tab (the shortcut can be changed in the settings). Tab, ⇧-Tab, the arrow keys or the pointer pick a window; releasing ⌥ brings it forward. Escape cancels, a click picks, the close button on a tile closes that window.
+- The last window you used comes first, however it got the focus (a click, ⌘-Tab, the Dock, Mission Control), so the first Tab lands on the previous one.
+- It lists the windows on screen, on other Spaces, of hidden apps, and minimized ones you used since launch.
+- While you choose, the selected window shows where it is, as if brought to the front.
+- It can replace ⌘-Tab, and be turned off in the settings.
+
+It needs Screen Recording for the window titles and thumbnails, and Accessibility to bring the exact window forward. Thumbnails are taken when the switcher opens, and never leave the Mac.
 
 ## Install
 
@@ -42,6 +55,7 @@ Each install asks for administrator approval, and the file stays root's. To undo
 - Don't run BetterDisplay at the same time: both apps would fight over brightness, and BetterDisplay may rewrite the resolution overrides.
 - The private APIs it relies on (SkyLight, DisplayServices, IOAVService, OSD) are loaded at runtime. If a macOS update removes one, only that feature goes away.
 - The link mode calls and the brightness HUD pass raw structures, so they only run on the macOS version they were checked on (27). On another version, the color chip and the HUD stay hidden until `PrivateAPI.verifiedMajorVersions` is checked and bumped.
+- macOS hands a Screen Recording permission only to a new process: once you allow it, it offers to quit and reopen PixelsMatters.
 - Failures the menu can't show go to the system log: `log stream --predicate 'subsystem == "com.evariops.pixelsmatters"'`.
 
 ## License

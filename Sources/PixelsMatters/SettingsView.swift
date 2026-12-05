@@ -2,21 +2,23 @@ import Design
 import Monitors
 import os
 import ServiceManagement
+import Switch
 import SwiftUI
 
 /// A page of the settings window.
 enum SettingsPage: Hashable {
     case general
+    case switcher
     /// A display, by identity: its ID may change when it is plugged in again.
     case display(String)
 }
 
-/// The settings window, in two panes: the pages on the left (General, then one per connected display), the one
-/// picked on the right, in the menu's look.
+/// The settings window, in two panes: the pages on the left (General, Switch, then one per connected display),
+/// the one picked on the right, in the menu's look.
 struct SettingsView: View {
-    let manager: DisplayManager
-
-    @State private var selection: SettingsPage?
+    let monitors: DisplayManager
+    let switcher: WindowSwitcher
+    @Binding var selection: SettingsPage?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -37,7 +39,7 @@ struct SettingsView: View {
             if selection == nil { selection = .general }
         }
         // The display shown was unplugged.
-        .onChange(of: manager.displays.map(\.identity)) { _, identities in
+        .onChange(of: monitors.displays.map(\.identity)) { _, identities in
             if case let .display(identity)? = selection, !identities.contains(identity) {
                 selection = .general
             }
@@ -48,8 +50,10 @@ struct SettingsView: View {
         List(selection: $selection) {
             SidebarRow(icon: "gearshape", title: "General")
                 .tag(SettingsPage.general)
-            Section("Displays") {
-                ForEach(manager.displays) { display in
+            SidebarRow(icon: "rectangle.on.rectangle.angled", title: "Switch", subtitle: switcher.isEnabled ? nil : "Off")
+                .tag(SettingsPage.switcher)
+            Section("Monitors") {
+                ForEach(monitors.displays) { display in
                     SidebarRow(
                         icon: display.isBuiltin ? "laptopcomputer" : "display",
                         title: display.name,
@@ -66,11 +70,13 @@ struct SettingsView: View {
     @ViewBuilder private var page: some View {
         switch selection {
         case let .display(identity)?:
-            if let display = manager.displays.first(where: { $0.identity == identity }) {
+            if let display = monitors.displays.first(where: { $0.identity == identity }) {
                 // A fresh page per display: its connection is read again.
                 DisplayDetailsPage(display: display)
                     .id(identity)
             }
+        case .switcher?:
+            SwitchSettingsPage(switcher: switcher)
         case .general?, nil:
             GeneralPage()
         }
@@ -108,21 +114,12 @@ private struct GeneralPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionLabel(title: "General")
-            HStack(spacing: 8) {
-                Text("Open at login")
-                    .font(.sans(13))
-                    .foregroundStyle(Palette.text)
-                Spacer(minLength: 6)
+            SettingRow(
+                "Open at login",
+                note: loginItem == .requiresApproval ? "Waiting for approval in System Settings › General › Login Items." : nil
+            ) {
                 // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
-                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-            }
-            if loginItem == .requiresApproval {
-                Text("Waiting for approval in System Settings › General › Login Items.")
-                    .font(.sans(11.5))
-                    .foregroundStyle(Palette.muted)
+                SettingSwitch("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
             }
             if let version = Self.version {
                 HStack {

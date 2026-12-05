@@ -41,6 +41,7 @@ final class FocusTracker {
     }
 
     func start() {
+        guard tokens.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
         observe(NSWorkspace.didActivateApplicationNotification) { tracker, pid in
             tracker.observe(pid)

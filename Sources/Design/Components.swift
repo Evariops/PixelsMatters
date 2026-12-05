@@ -394,3 +394,52 @@ package struct SectionLabel: View {
             .foregroundStyle(Palette.muted)
     }
 }
+
+/// A line of the settings: the setting's name, a note under it if needed, and its control on the right.
+package struct SettingRow<Control: View>: View {
+    let title: String
+    var note: String?
+    @ViewBuilder let control: () -> Control
+
+    package init(_ title: String, note: String? = nil, @ViewBuilder control: @escaping () -> Control) {
+        self.title = title
+        self.note = note
+        self.control = control
+    }
+
+    package var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.sans(13))
+                    .foregroundStyle(Palette.text)
+                if let note {
+                    Text(note)
+                        .font(.sans(11.5))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 6)
+            control()
+        }
+    }
+}
+
+/// An on/off setting: the system switch, at the size of the settings' type.
+package struct SettingSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+
+    package init(_ title: String, isOn: Binding<Bool>) {
+        self.title = title
+        _isOn = isOn
+    }
+
+    package var body: some View {
+        Toggle(title, isOn: $isOn)
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+    }
+}
