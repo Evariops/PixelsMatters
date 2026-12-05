@@ -11,19 +11,27 @@ struct MenuView: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
-            // One section per display, between hairlines.
             VStack(spacing: 0) {
-                ForEach(manager.displays) { display in
-                    if display !== manager.displays.first {
-                        Hairline()
+                ScrollView {
+                    // One section per display, between hairlines.
+                    VStack(spacing: 0) {
+                        ForEach(manager.displays) { display in
+                            if display !== manager.displays.first {
+                                Hairline()
+                                    .padding(.horizontal, Self.margin)
+                            }
+                            DisplayCard(display: display, showsMainControl: manager.displays.count > 1) {
+                                manager.makeMain(display)
+                            }
                             .padding(.horizontal, Self.margin)
+                            .padding(.vertical, 14)
+                        }
                     }
-                    DisplayCard(display: display, showsMainControl: manager.displays.count > 1) {
-                        manager.makeMain(display)
-                    }
-                    .padding(.horizontal, Self.margin)
-                    .padding(.vertical, 14)
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
+                .frame(maxHeight: maxListHeight)
+                .fixedSize(horizontal: false, vertical: true)
                 Footer(manager: manager)
             }
         }
@@ -47,6 +55,11 @@ struct MenuView: View {
                 manager.followSystemBrightness()
             }
         }
+    }
+
+    /// The screen's height below the menu bar, less room for the footer.
+    private var maxListHeight: CGFloat {
+        ((panel?.screen ?? NSScreen.main)?.visibleFrame.height ?? 800) - 100
     }
 
     private func isPanel(_ notification: Notification) -> Bool {
