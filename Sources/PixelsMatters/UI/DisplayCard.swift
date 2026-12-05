@@ -147,7 +147,7 @@ private struct OverrideRow: View {
 
     var body: some View {
         switch display.overrideStatus {
-        case .notInstalled?, .foreign?:
+        case .notInstalled?, .foreign?, .outdated?:
             ControlRow(icon: "plus.viewfinder", reservesValue: false) {
                 HStack(spacing: 6) {
                     Text(caption)
@@ -156,7 +156,7 @@ private struct OverrideRow: View {
                         .lineLimit(1)
                         .help(display.overrideError ?? "")
                     Spacer(minLength: 0)
-                    Button(display.isInstallingOverride ? "…" : replacesForeign ? "Replace" : "Install") {
+                    Button(display.isInstallingOverride ? "…" : buttonTitle) {
                         display.installOverride()
                     }
                     .buttonStyle(.flat)
@@ -180,18 +180,30 @@ private struct OverrideRow: View {
         }
     }
 
-    private var replacesForeign: Bool { display.overrideStatus == .foreign }
+    private var buttonTitle: String {
+        switch display.overrideStatus {
+        case .foreign?: "Replace"
+        case .outdated?: "Update"
+        default: "Install"
+        }
+    }
 
     private var caption: String {
         if display.overrideError != nil { return "Installation failed" }
-        return replacesForeign ? "Resolutions from another app" : "Intermediate resolutions"
+        switch display.overrideStatus {
+        case .foreign?: return "Resolutions from another app"
+        case .outdated?: return "Resolutions to update"
+        default: return "Intermediate resolutions"
+        }
     }
 
     private var installHelp: String {
-        let action = replacesForeign
-            ? "Replaces the resolutions another app installed for this display with PixelsMatters' own"
-            : "Writes PixelsMatters' resolutions to /Library/Displays"
-        return "\(action), after backing up the current file. macOS may ask for administrator approval, once."
+        let action = switch display.overrideStatus {
+        case .foreign?: "Replaces the resolutions another app installed for this display with PixelsMatters' own"
+        case .outdated?: "Rewrites PixelsMatters' resolutions for this display, with the ones macOS ships for it"
+        default: "Writes PixelsMatters' resolutions to /Library/Displays, with the ones macOS ships for this display"
+        }
+        return "\(action), after backing up the current file. macOS asks for administrator approval."
     }
 }
 

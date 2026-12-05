@@ -40,38 +40,77 @@ struct ResolutionOverrideTests {
         #expect(ResolutionOverride.decode(data + Data([0, 0, 0, 9, 0, 0x20, 0, 0])) == PixelSize(width: 6624, height: 3726))
     }
 
-    @Test func plistReplacesTheListAndKeepsOtherKeys() throws {
+    /// Apple's override for the built-in panel of a 16" MacBook Pro, reduced: a file in /Library replaces it.
+    private let appleBuiltIn: [String: Any] = [
+        "DisplayProductName": "Color LCD",
+        "IOGFlags": 4,
+        "scale-resolutions": [
+            ResolutionOverride.encode(PixelSize(width: 4112, height: 2658)),
+            Data([0, 0, 0x0A, 0, 0, 0, 0x06, 0x40, 0, 0, 0, 1]), // 2560 × 1600, with flags
+        ],
+    ]
+
+    @Test func plistStartsFromApplesFileAndAddsOurList() throws {
         let target = ResolutionOverride.Target(vendor: 0x1E6D, product: 0x77E1, native: lg)
         #expect(target.path == "/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-1e6d/DisplayProductID-77e1")
+        #expect(target.systemPath == "/System/Library/Displays/Contents/Resources/Overrides/DisplayVendorID-1e6d/DisplayProductID-77e1")
 
         let existing: [String: Any] = ["scale-resolutions": [Data([0, 0, 0, 1, 0, 0, 0, 1])], "DisplayProductName": "My display"]
-        let data = try ResolutionOverride.plist(for: target, existing: existing)
+        let data = try ResolutionOverride.plist(for: target, existing: existing, system: appleBuiltIn)
         let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         #expect(plist["DisplayVendorID"] as? Int == 7789)
         #expect(plist["DisplayProductID"] as? Int == 30689)
-        #expect(plist["DisplayProductName"] as? String == "My display")
-        #expect(ResolutionOverride.sizes(in: plist) == Set(ResolutionOverride.entries(native: lg)))
+        #expect(plist["DisplayProductName"] as? String == "My display") // the file in place wins over Apple's
+        #expect(plist["IOGFlags"] as? Int == 4)
+        #expect(plist[ResolutionOverride.markerKey] as? Int == ResolutionOverride.listVersion)
+
+        let entries = try #require(plist["scale-resolutions"] as? [Data])
+        // Apple's first, as they are, then ours; the other app's list is gone.
+        #expect(Array(entries.prefix(2)) == appleBuiltIn["scale-resolutions"] as? [Data])
+        #expect(entries.count == 2 + 129)
+        #expect(!entries.contains(Data([0, 0, 0, 1, 0, 0, 0, 1])))
+    }
+
+    @Test func applesEntriesAreNotRepeated() {
+        let system: [String: Any] = ["scale-resolutions": [ResolutionOverride.encode(builtIn)]]
+        let entries = ResolutionOverride.allEntries(native: builtIn, system: system)
+        #expect(entries.count == Set(entries).count)
+        #expect(entries.first == ResolutionOverride.encode(builtIn))
     }
 
     /// What macOS builds from our entries on this Mac (Retina up to a 7680-pixel backing store, 1x up to
     /// the panel), fed to the planner: an even slider from 100 % to native.
-    @Test func generatedModesGiveAnEvenSliderToNative() throws {
+    private func generatedModes(native: PixelSize) -> [ModeInfo] {
         var modes: [ModeInfo] = []
         var id: Int32 = 1
-        for size in ResolutionOverride.entries(native: lg) {
+        for size in ResolutionOverride.entries(native: native) {
             if size.width <= 7680 && size.width % 2 == 0 {
                 modes.append(ModeInfo(id: id, width: size.width / 2, height: size.height / 2, pixelWidth: size.width,
                                       pixelHeight: size.height, refreshRate: 60, ioFlags: 3, isUsable: true))
                 id += 1
             }
-            if size.width <= lg.width {
-                let flags: UInt32 = size == lg ? 0x0200_0003 : 3
+            if size.width <= native.width {
+                let flags: UInt32 = size == native ? 0x0200_0003 : 3
                 modes.append(ModeInfo(id: id, width: size.width, height: size.height, pixelWidth: size.width,
                                       pixelHeight: size.height, refreshRate: 60, ioFlags: flags, isUsable: true))
                 id += 1
             }
         }
-        let plan = ResolutionPlanner.plan(modes: modes, current: nil)
+        return modes
+    }
+
+    /// The panel's stock modes: 100 % and native, nothing in between.
+    private func stockModes(native: PixelSize) -> [ModeInfo] {
+        [
+            ModeInfo(id: 1, width: native.width / 2, height: native.height / 2, pixelWidth: native.width,
+                     pixelHeight: native.height, refreshRate: 60, ioFlags: 0x0200_0003, isUsable: true),
+            ModeInfo(id: 2, width: native.width, height: native.height, pixelWidth: native.width,
+                     pixelHeight: native.height, refreshRate: 60, ioFlags: 0x0200_0003, isUsable: true),
+        ]
+    }
+
+    @Test func generatedModesGiveAnEvenSliderToNative() throws {
+        let plan = ResolutionPlanner.plan(modes: generatedModes(native: lg), current: nil)
         #expect(plan.steps.first?.width == 3072)
         #expect(plan.steps.last?.width == 6144)
         #expect(plan.steps.filter { $0.width <= 3840 }.allSatisfy { $0.isHiDPI })
@@ -79,28 +118,105 @@ struct ResolutionOverrideTests {
         #expect(zip(plan.steps, plan.steps.dropFirst()).allSatisfy { $1.width - $0.width == 48 })
     }
 
-    @Test func tellsOursFromAnotherAppsList() {
-        let ours = Set(ResolutionOverride.entries(native: lg))
-        let betterDisplays: Set = [PixelSize(width: 6624, height: 3726)]
-        #expect(ResolutionOverride.status(installed: nil, loaded: nil, native: lg) == .notInstalled)
-        #expect(ResolutionOverride.status(installed: betterDisplays, loaded: betterDisplays, native: lg) == .foreign)
-        #expect(ResolutionOverride.status(installed: ours, loaded: betterDisplays, native: lg) == .pendingActivation)
-        #expect(ResolutionOverride.status(installed: ours, loaded: ours, native: lg) == .active)
+    @Test func activeOnlyOnceTheModesAreThere() {
+        let ours: [String: Any] = [
+            "scale-resolutions": ResolutionOverride.allEntries(native: lg, system: nil),
+            ResolutionOverride.markerKey: ResolutionOverride.listVersion,
+        ]
+        // The file on disk is not what WindowServer loaded: the modes tell.
+        #expect(ResolutionOverride.status(installed: ours, system: nil, native: lg, modes: generatedModes(native: lg)) == .active)
+        #expect(ResolutionOverride.status(installed: ours, system: nil, native: lg, modes: stockModes(native: lg)) == .pendingActivation)
+        #expect(ResolutionOverride.status(installed: nil, system: nil, native: lg, modes: stockModes(native: lg)) == .notInstalled)
     }
 
-    @Test func writesInPlaceOnlyWhenTheFileIsWritable() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    @Test func tellsOursFromAnotherAppsList() {
+        let betterDisplays: [String: Any] = ["scale-resolutions": [ResolutionOverride.encode(PixelSize(width: 6624, height: 3726))]]
+        #expect(ResolutionOverride.status(installed: betterDisplays, system: nil, native: lg, modes: []) == .foreign)
+
+        // Written before the marker: exactly this version's list, and nothing of Apple's to add.
+        let legacy: [String: Any] = ["scale-resolutions": ResolutionOverride.entries(native: lg).map(ResolutionOverride.encode)]
+        #expect(ResolutionOverride.status(installed: legacy, system: nil, native: lg, modes: generatedModes(native: lg)) == .active)
+    }
+
+    /// The built-in panel's file of an earlier version left Apple's sizes out: it needs an update.
+    @Test func ourListWithoutApplesIsOutdated() {
+        let legacy: [String: Any] = ["scale-resolutions": ResolutionOverride.entries(native: builtIn).map(ResolutionOverride.encode)]
+        #expect(ResolutionOverride.status(installed: legacy, system: appleBuiltIn, native: builtIn, modes: []) == .outdated)
+
+        // A list of ours with other sizes, from a later or earlier step ratio.
+        let older: [String: Any] = [
+            "scale-resolutions": Array(ResolutionOverride.allEntries(native: lg, system: nil).dropFirst()),
+            ResolutionOverride.markerKey: 1,
+        ]
+        #expect(ResolutionOverride.status(installed: older, system: nil, native: lg, modes: []) == .outdated)
+    }
+
+    // MARK: Installation
+
+    private func runScript(_ script: String) throws -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
+    private func makeOverridesFolder() throws -> (base: URL, folder: URL, file: URL, checked: [String]) {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let folder = base.appendingPathComponent("Overrides/DisplayVendorID-1e6d")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let checked = [base.path, base.appendingPathComponent("Overrides").path, folder.path]
+        return (base, folder, folder.appendingPathComponent("DisplayProductID-77e1"), checked)
+    }
 
-        let file = folder.appendingPathComponent("DisplayProductID-77e1")
-        try Data(repeating: 0xFF, count: 100).write(to: file)
-        #expect(try OverrideInstaller.writeInPlace(Data([1, 2, 3]), to: file.path))
-        #expect(FileManager.default.contents(atPath: file.path) == Data([1, 2, 3])) // truncated, not overlaid
+    /// The script root runs, run here as the user: a link planted at the target is replaced, never written through.
+    @Test func installScriptReplacesLinksWithoutFollowingThem() throws {
+        let (base, folder, file, checked) = try makeOverridesFolder()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let victim = base.appendingPathComponent("victim")
+        try Data("secret".utf8).write(to: victim)
+        let script = OverrideInstaller.installScript(
+            data: Data("new content".utf8), folder: folder.path, file: file.path, checkedFolders: checked, owner: getuid()
+        )
 
-        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
-        #expect(try !OverrideInstaller.writeInPlace(Data([4]), to: file.path))
-        #expect(try !OverrideInstaller.writeInPlace(Data([4]), to: folder.appendingPathComponent("missing").path))
+        #expect(link(victim.path, file.path) == 0)
+        let run = try runScript(script)
+        #expect(run.status == 0)
+        #expect(pid_t(run.output.split(separator: "\n").first ?? "") != nil) // the PID comes first
+        #expect(FileManager.default.contents(atPath: file.path) == Data("new content".utf8))
+        #expect(FileManager.default.contents(atPath: victim.path) == Data("secret".utf8))
+
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: victim)
+        #expect(try runScript(script).status == 0)
+        // A regular file now: attributesOfItem does not follow links.
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType == .typeRegular)
+        #expect(FileManager.default.contents(atPath: file.path) == Data("new content".utf8))
+        #expect(FileManager.default.contents(atPath: victim.path) == Data("secret".utf8))
+        // Nothing left behind.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [file.lastPathComponent])
+    }
+
+    @Test func installScriptRefusesAFolderOthersCanWrite() throws {
+        let (base, folder, file, checked) = try makeOverridesFolder()
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o775], ofItemAtPath: folder.path)
+        let script = OverrideInstaller.installScript(
+            data: Data("new".utf8), folder: folder.path, file: file.path, checkedFolders: checked, owner: getuid()
+        )
+        let run = try runScript(script)
+        #expect(run.status == 3)
+        #expect(run.output.contains("unsafe folder"))
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func keepsTheFirstBackupAndTheLatest() {
+        let names = (1...8).map { "DisplayVendorID-610_DisplayProductID-a05f_2026-12-0\($0).plist" }
+        #expect(OverrideInstaller.prunedBackups(names) == Array(names[1...3]))
+        #expect(OverrideInstaller.prunedBackups(Array(names.prefix(5))).isEmpty)
     }
 
     @Test func quotingSurvivesQuotesAndBackslashes() {

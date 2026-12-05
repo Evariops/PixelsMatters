@@ -92,6 +92,7 @@ enum DisplayDetails {
         switch status {
         case .active?: "Installed, active"
         case .pendingActivation?: isBuiltin ? "Installed, active after a restart" : "Installed, active once reconnected"
+        case .outdated?: "Installed, needs an update"
         case .foreign?: "Another app's"
         case .notInstalled?: "Not installed"
         case nil: plan.isRetinaCapable ? "Unavailable: no native size" : "Not needed"

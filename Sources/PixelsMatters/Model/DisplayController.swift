@@ -140,7 +140,7 @@ final class DisplayController: Identifiable {
         }
         // Only changes on install and when the display is attached again, both of which reload.
         overrideStatus = ResolutionOverride.Target(display: id, plan: resolution)
-            .map { ResolutionOverride.status(of: $0, display: id) }
+            .map { ResolutionOverride.status(of: $0, modes: modeInfos) }
 
         // A reconfiguration restores the gamma tables.
         if brightnessControl == .software, brightness < 1 {

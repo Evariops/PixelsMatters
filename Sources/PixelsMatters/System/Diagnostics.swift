@@ -50,10 +50,11 @@ enum Diagnostics {
             print("              " + plan.steps.map(describe).joined(separator: ", "))
 
             if let target = ResolutionOverride.Target(display: id, plan: plan) {
-                let installed = ResolutionOverride.sizes(in: ResolutionOverride.existingPlist(for: target))
-                let state = switch ResolutionOverride.status(of: target, display: id) {
+                let installed = ResolutionOverride.sizes(in: ResolutionOverride.readPlist(at: target.path))
+                let state = switch ResolutionOverride.status(of: target, modes: modes) {
                 case .active: "PixelsMatters, active"
                 case .pendingActivation: "PixelsMatters, installed, active at next connection"
+                case .outdated: "PixelsMatters, needs an update"
                 case .foreign: "another app's (\(installed?.count ?? 0) entries)"
                 case .notInstalled: "none"
                 }

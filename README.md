@@ -28,11 +28,11 @@ make install   # build, copy to /Applications, launch
 
 ## Smooth resolutions
 
-macOS offers only a handful of scaled modes per display. PixelsMatters can install its own list, one step every 1.5% from 100% to native, as a display override in `/Library/Displays`. Click **Install** under the display; the previous file is backed up to `~/Library/Application Support/PixelsMatters/Backups`.
+macOS offers only a handful of scaled modes per display. PixelsMatters can install its own list, one step every 1.5% from 100% to native, as a display override in `/Library/Displays`. It keeps the resolutions macOS ships for the display. Click **Install** under the display; the previous file is backed up to `~/Library/Application Support/PixelsMatters/Backups`.
 
 macOS reads overrides when a display connects: reconnect the monitor, or restart for the built-in panel.
 
-The first install asks for administrator approval once, then hands the file over to you, so later updates need no prompt. Any app running as you can rewrite it too.
+Each install asks for administrator approval, and the file stays root's. To undo it, copy a backup over the file, or delete it, with `sudo`; `make dump` prints its path.
 
 ## Good to know
 
