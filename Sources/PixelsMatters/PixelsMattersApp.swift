@@ -56,7 +56,7 @@ private struct MenuBarIcon: View {
 
     var body: some View {
         // Also tells that Keep or Revert waits in the menu, should it close during a color change.
-        Image(systemName: monitors.hasPendingColorChange ? "clock.arrow.circlepath" : "display")
+        Image(systemName: monitors.hasPendingColorChange ? "clock.arrow.circlepath" : "rectangle.on.rectangle.angled")
             .accessibilityLabel("PixelsMatters")
             .onAppear {
                 let open = openSettings
