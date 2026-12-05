@@ -122,7 +122,7 @@ private struct GeneralPage: View {
                     .font(.sans(11.5))
                     .foregroundStyle(Palette.muted)
             }
-            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            if let version = Self.version {
                 HStack {
                     Text("Version")
                         .font(.sans(13))
@@ -141,6 +141,14 @@ private struct GeneralPage: View {
         .onChange(of: appearsActive, initial: true) { _, active in
             if active { loginItem = SMAppService.mainApp.status }
         }
+    }
+
+    /// Written into the bundle by `make app`: the latest tag, then the number of commits, which tells apart two
+    /// builds of the same release. Nil under `swift run`, without a bundle.
+    private static var version: String? {
+        guard let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return nil }
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return build.map { "\(release) (\($0))" } ?? release
     }
 
     private var opensAtLogin: Bool { loginItem == .enabled || loginItem == .requiresApproval }

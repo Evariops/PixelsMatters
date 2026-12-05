@@ -9,6 +9,11 @@ APP := build/PixelsMatters.app
 IDENTITY := PixelsMatters
 SIGN := $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(IDENTITY)"' && echo '$(IDENTITY)' || echo -)
 
+# The sources hold no version: the bundle gets the latest tag (v0.0.1 gives 0.0.1, 0.0.0 before the first
+# release) and, as its build number, the number of commits.
+VERSION := $(or $(patsubst v%,%,$(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)),0.0.0)
+BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
+
 .PHONY: app run install test dump clean identity
 
 app:
@@ -17,6 +22,8 @@ app:
 	mkdir -p $(APP)/Contents/MacOS
 	cp "$$(swift build -c release --show-bin-path)/PixelsMatters" $(APP)/Contents/MacOS/
 	cp Resources/Info.plist $(APP)/Contents/
+	plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist
+	plutil -replace CFBundleVersion -string "$(BUILD)" $(APP)/Contents/Info.plist
 	codesign --force --sign "$(SIGN)" $(APP)
 
 # Wait for the previous instance to exit, or LaunchServices refuses to open the new one (-600).

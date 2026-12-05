@@ -3,9 +3,8 @@ name: Release Drafter
 # Keeps a draft release up to date on every push to main (config: .github/release-drafter.yml).
 # Publishing the draft creates the tag; nothing is built or attached.
 #
-# With no published release the drafter resolves to 0.0.1, and every push to main puts that back
-# on the draft: set the version of a first release (0.1.0, the bundle version) just before
-# publishing it, or run this workflow by hand with an explicit version.
+# The tag is the only place the version lives: `make app` writes it into the bundle. With no
+# published release the drafter resolves to 0.0.1; run this workflow by hand for another version.
 
 on:
   push:
@@ -13,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Explicit version for the draft (e.g. 0.1.0); empty resolves it from the merged pull requests'
+        description: 'Explicit version for the draft (e.g. 0.2.0); empty resolves it from the merged pull requests'
         required: false
         default: ''
 
