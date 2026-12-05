@@ -30,8 +30,9 @@ install: app
 	cp -R $(APP) /Applications/
 	open /Applications/PixelsMatters.app
 
+# Warnings fail the build: the code has none, keep it that way.
 test:
-	swift test
+	swift test -Xswiftc -warnings-as-errors
 
 # What the app sees for each display (read-only).
 dump:
