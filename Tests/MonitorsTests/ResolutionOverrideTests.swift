@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import PixelsMatters
+@testable import Monitors
 
 struct ResolutionOverrideTests {
     private let lg = PixelSize(width: 6144, height: 3456)

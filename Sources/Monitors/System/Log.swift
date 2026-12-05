@@ -4,5 +4,4 @@ import os
 enum Log {
     static let display = Logger(subsystem: "com.evariops.pixelsmatters", category: "display")
     static let ddc = Logger(subsystem: "com.evariops.pixelsmatters", category: "ddc")
-    static let app = Logger(subsystem: "com.evariops.pixelsmatters", category: "app")
 }

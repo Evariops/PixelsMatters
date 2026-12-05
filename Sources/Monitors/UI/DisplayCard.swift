@@ -1,3 +1,4 @@
+import Design
 import SwiftUI
 
 struct DisplayCard: View {

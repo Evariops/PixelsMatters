@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import PixelsMatters
+@testable import Monitors
 
 struct ArrangementTests {
     private let builtIn: CGDirectDisplayID = 1

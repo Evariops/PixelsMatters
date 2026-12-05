@@ -5,14 +5,21 @@ let package = Package(
     name: "PixelsMatters",
     platforms: [.macOS(.v26)], // Liquid Glass
     targets: [
+        // The app: the menu bar panel and the settings window, around the modules below.
         .executableTarget(
             name: "PixelsMatters",
-            path: "Sources/PixelsMatters"
+            dependencies: ["Design", "Monitors"]
         ),
+        // Brightness, resolution, color and main display, per connected display.
+        .target(
+            name: "Monitors",
+            dependencies: ["Design"]
+        ),
+        // The look the modules share: palette, type and small components.
+        .target(name: "Design"),
         .testTarget(
-            name: "PixelsMattersTests",
-            dependencies: ["PixelsMatters"],
-            path: "Tests/PixelsMattersTests"
+            name: "MonitorsTests",
+            dependencies: ["Monitors"]
         ),
     ]
 )

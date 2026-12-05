@@ -1,5 +1,5 @@
 import Testing
-@testable import PixelsMatters
+@testable import Monitors
 
 /// A class, so that each test numbers its modes from 1: Swift Testing makes one instance per test.
 final class ResolutionPlannerTests {

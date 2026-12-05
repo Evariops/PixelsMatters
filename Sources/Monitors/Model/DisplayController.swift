@@ -6,11 +6,11 @@ import os
 /// State and actions for one display. Brightness and the link mode have controllers of their own.
 @MainActor
 @Observable
-final class DisplayController: Identifiable {
-    let id: CGDirectDisplayID
+package final class DisplayController: Identifiable {
+    package let id: CGDirectDisplayID
     /// Key of what is remembered for this display; also tells it from another display macOS gives the same ID.
-    let identity: String
-    let isBuiltin: Bool
+    package let identity: String
+    package let isBuiltin: Bool
     /// From the display's EDID. The serial is often 0.
     let vendorID: UInt32
     let productID: UInt32
@@ -20,10 +20,10 @@ final class DisplayController: Identifiable {
     let brightness: BrightnessController
     let link: LinkModeController
 
-    private(set) var name: String
-    private(set) var isMain = false
+    package private(set) var name: String
+    package private(set) var isMain = false
     /// Shows another display's picture, in a mirror set: only its brightness is its own.
-    private(set) var isMirror = false
+    package private(set) var isMirror = false
     private(set) var origin: CGPoint = .zero
 
     private(set) var resolution: ResolutionPlan = .empty

@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import PixelsMatters
+@testable import Monitors
 
 struct BrightnessControlTests {
     @Test func fallsBackToGammaOnlyWhereItDoesNoHarm() {

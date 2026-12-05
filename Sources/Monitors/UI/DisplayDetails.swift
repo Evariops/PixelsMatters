@@ -1,4 +1,5 @@
 import CoreGraphics
+import Design
 import SwiftUI
 
 /// What the settings window tells about a display, read-only: the facts of `--dump`, worded for people.
@@ -206,11 +207,15 @@ enum DisplayDetails {
 
 /// One display in the settings window: its icon and name, as in the menu, then its details in titled groups,
 /// each label on the left and its value read out on the right.
-struct DisplayDetailsPage: View {
+package struct DisplayDetailsPage: View {
     let display: DisplayController
     @State private var connection: Connection?
 
-    var body: some View {
+    package init(display: DisplayController) {
+        self.display = display
+    }
+
+    package var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 12) {
                 IconTile(systemName: display.isBuiltin ? "laptopcomputer" : "display", size: 36)

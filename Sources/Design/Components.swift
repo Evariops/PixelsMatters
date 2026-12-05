@@ -2,14 +2,21 @@ import SwiftUI
 
 /// Layout of every control line: the control, then a short value and a small icon on the right.
 /// Fixed trailing columns keep the sliders of all displays aligned.
-struct ControlRow<Control: View>: View {
+package struct ControlRow<Control: View>: View {
     let icon: String
     var value: String?
     /// False for rows without a value (chips, messages), which may use its column too.
     var reservesValue = true
     @ViewBuilder let control: () -> Control
 
-    var body: some View {
+    package init(icon: String, value: String? = nil, reservesValue: Bool = true, @ViewBuilder control: @escaping () -> Control) {
+        self.icon = icon
+        self.value = value
+        self.reservesValue = reservesValue
+        self.control = control
+    }
+
+    package var body: some View {
         HStack(spacing: 8) {
             control()
             if reservesValue {
@@ -31,7 +38,7 @@ struct ControlRow<Control: View>: View {
 /// Thin Tahoe-style slider, filled with the accent color. The white knob turns into a Liquid Glass lens
 /// while it is dragged, like the system sliders on macOS 26. An optional bubble floats above the knob,
 /// only while the slider is hovered or dragged.
-struct GlassSlider<Bubble: View>: View {
+package struct GlassSlider<Bubble: View>: View {
     @Binding var value: Double
     let accessibilityTitle: String
     let accessibilityValue: String
@@ -51,7 +58,7 @@ struct GlassSlider<Bubble: View>: View {
     /// Smaller than the system's: in this panel of hairlines and small type, its size dominated.
     private let knob = CGSize(width: 14, height: 9)
 
-    init(
+    package init(
         value: Binding<Double>, accessibilityTitle: String, accessibilityValue: String, landmarks: [Double] = [],
         adjust: ((_ up: Bool) -> Void)? = nil, onEditingChanged: @escaping (Bool) -> Void = { _ in },
         @ViewBuilder bubble: @escaping () -> Bubble
@@ -75,7 +82,7 @@ struct GlassSlider<Bubble: View>: View {
         bubble = optionalBubble
     }
 
-    var body: some View {
+    package var body: some View {
         GeometryReader { proxy in
             let travel = max(1, proxy.size.width - knob.width)
             let center = knob.width / 2 + travel * min(1, max(0, value))
@@ -180,7 +187,7 @@ struct GlassSlider<Bubble: View>: View {
 }
 
 extension GlassSlider where Bubble == EmptyView {
-    init(
+    package init(
         value: Binding<Double>, accessibilityTitle: String, accessibilityValue: String, landmarks: [Double] = [],
         adjust: ((_ up: Bool) -> Void)? = nil, onEditingChanged: @escaping (Bool) -> Void = { _ in }
     ) {
@@ -192,11 +199,15 @@ extension GlassSlider where Bubble == EmptyView {
 }
 
 /// Hands over the window hosting the view, so that window notifications can be told apart.
-struct WindowReader: NSViewRepresentable {
+package struct WindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
 
-    func makeNSView(context: Context) -> NSView { ReportingView(onWindow: onWindow) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    package init(onWindow: @escaping (NSWindow?) -> Void) {
+        self.onWindow = onWindow
+    }
+
+    package func makeNSView(context: Context) -> NSView { ReportingView(onWindow: onWindow) }
+    package func updateNSView(_ nsView: NSView, context: Context) {}
 
     private final class ReportingView: NSView {
         let onWindow: (NSWindow?) -> Void
@@ -218,8 +229,10 @@ struct WindowReader: NSViewRepresentable {
 }
 
 /// The thin line between the sections of the menu and of the settings.
-struct Hairline: View {
-    var body: some View {
+package struct Hairline: View {
+    package init() {}
+
+    package var body: some View {
         Rectangle()
             .fill(Palette.hairline)
             .frame(height: 1)
@@ -227,11 +240,16 @@ struct Hairline: View {
 }
 
 /// A display's icon in a small raised tile, beside its name.
-struct IconTile: View {
+package struct IconTile: View {
     let systemName: String
     var size: CGFloat = 36
 
-    var body: some View {
+    package init(systemName: String, size: CGFloat = 36) {
+        self.systemName = systemName
+        self.size = size
+    }
+
+    package var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
         Image(systemName: systemName)
             .font(.system(size: size * 0.45, weight: .light))
@@ -243,15 +261,15 @@ struct IconTile: View {
 }
 
 /// A small flat button. A raised one acts; a sunken one, a field, holds a choice. Either turns blue when on.
-struct FlatButtonStyle: ButtonStyle {
-    enum Kind {
+package struct FlatButtonStyle: ButtonStyle {
+    package enum Kind {
         case raised, field
     }
 
     var kind = Kind.raised
     var isOn = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    package func makeBody(configuration: Configuration) -> some View {
         FlatButton(label: configuration.label, kind: kind, isOn: isOn, isPressed: configuration.isPressed)
     }
 
@@ -295,20 +313,24 @@ struct FlatButtonStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == FlatButtonStyle {
-    static var flat: FlatButtonStyle { FlatButtonStyle() }
-    static func flat(isOn: Bool) -> FlatButtonStyle { FlatButtonStyle(isOn: isOn) }
-    static func field(isOn: Bool = false) -> FlatButtonStyle { FlatButtonStyle(kind: .field, isOn: isOn) }
+    package static var flat: FlatButtonStyle { FlatButtonStyle() }
+    package static func flat(isOn: Bool) -> FlatButtonStyle { FlatButtonStyle(isOn: isOn) }
+    package static func field(isOn: Bool = false) -> FlatButtonStyle { FlatButtonStyle(kind: .field, isOn: isOn) }
 }
 
 /// A small round mark of state: filled for a live signal or a problem, a ring for a caution, gray when idle.
-struct StatusDot: View {
-    enum Kind {
+package struct StatusDot: View {
+    package enum Kind {
         case idle, live, caution, problem
     }
 
     let kind: Kind
 
-    var body: some View {
+    package init(kind: Kind) {
+        self.kind = kind
+    }
+
+    package var body: some View {
         Circle()
             .strokeBorder(color, lineWidth: 1.5)
             .background(Circle().fill(kind == .live || kind == .problem ? color : .clear))
@@ -325,13 +347,19 @@ struct StatusDot: View {
 }
 
 /// A choice among a few values, as a field that opens the list.
-struct ChipMenu<Content: View>: View {
+package struct ChipMenu<Content: View>: View {
     let title: String
     /// Marks the current value with a warning sign.
     var warns = false
     @ViewBuilder let content: () -> Content
 
-    var body: some View {
+    package init(title: String, warns: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.warns = warns
+        self.content = content
+    }
+
+    package var body: some View {
         Menu(content: content) {
             HStack(spacing: 4) {
                 if warns {
@@ -352,10 +380,14 @@ struct ChipMenu<Content: View>: View {
 }
 
 /// A section's name, in small spaced capitals.
-struct SectionLabel: View {
+package struct SectionLabel: View {
     let title: String
 
-    var body: some View {
+    package init(title: String) {
+        self.title = title
+    }
+
+    package var body: some View {
         Text(title.uppercased())
             .font(.mono(10.5))
             .tracking(1.3)

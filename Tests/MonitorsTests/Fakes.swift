@@ -1,5 +1,5 @@
 import Foundation
-@testable import PixelsMatters
+@testable import Monitors
 
 /// A display as the brightness logic sees it.
 @MainActor

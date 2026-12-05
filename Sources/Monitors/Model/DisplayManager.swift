@@ -31,16 +31,16 @@ enum DisplayMatching {
 /// Tracks connected displays and keeps one controller per display.
 @MainActor
 @Observable
-final class DisplayManager {
-    private(set) var displays: [DisplayController] = []
+package final class DisplayManager {
+    package private(set) var displays: [DisplayController] = []
     /// An external display could use the brightness keys, but the Accessibility permission is missing.
-    private(set) var needsKeysPermission = false
+    package private(set) var needsKeysPermission = false
     /// Displays that went away during a color change. Their countdown still runs, and their change is finished
     /// if they come back: a link mode a display cannot show may drop it for a moment.
     private var parked: [DisplayController] = []
 
     /// A color change waits for Keep or Revert, or for its display to come back.
-    var hasPendingColorChange: Bool {
+    package var hasPendingColorChange: Bool {
         (displays + parked).contains { $0.link.pending != nil }
     }
 
@@ -54,7 +54,7 @@ final class DisplayManager {
     @ObservationIgnored private var serviceWatcher: AVServiceWatcher?
     @ObservationIgnored private var permissionPoll: Task<Void, Never>?
 
-    init() {
+    package init() {
         keys = BrightnessKeys { [weak self] up, fine in
             self?.handleBrightnessKey(up: up, fine: fine) ?? false
         }
@@ -233,7 +233,7 @@ final class DisplayManager {
         needsKeysPermission = useful && !keys.isRunning
     }
 
-    func requestKeysPermission() {
+    package func requestKeysPermission() {
         BrightnessKeys.requestPermission()
         // The grant happens in System Settings: check back for a couple of minutes.
         permissionPoll?.cancel()

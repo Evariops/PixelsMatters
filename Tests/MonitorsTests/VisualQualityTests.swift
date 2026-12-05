@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import PixelsMatters
+@testable import Monitors
 
 struct SharpnessTests {
     @Test func classifiesHowEachStepRendersOnTheLG() throws {

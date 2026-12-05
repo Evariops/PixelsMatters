@@ -1,7 +1,7 @@
 // Generated from CGDisplayCopyAllDisplayModes on an LG UltraFine 6K (32", 6144 × 3456),
 // with BetterDisplay's scale-resolutions override installed. Current mode: id 295 (3312 × 1863 HiDPI, 60 Hz).
 // Format: id width height pixelWidth pixelHeight refreshRate ioFlags(hex) usable
-@testable import PixelsMatters
+@testable import Monitors
 
 enum Fixtures {
     static let lgUltraFine6K: [ModeInfo] = lgRows.map(parse)

@@ -1,3 +1,5 @@
+import Design
+import Monitors
 import os
 import ServiceManagement
 import SwiftUI
@@ -151,6 +153,8 @@ private struct GeneralPage: View {
         return build.map { "\(release) (\($0))" } ?? release
     }
 
+    private static let log = Logger(subsystem: "com.evariops.pixelsmatters", category: "app")
+
     private var opensAtLogin: Bool { loginItem == .enabled || loginItem == .requiresApproval }
 
     private func setOpensAtLogin(_ enabled: Bool) {
@@ -161,7 +165,7 @@ private struct GeneralPage: View {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            Log.app.error("Open at login: \(error.localizedDescription, privacy: .public)")
+            Self.log.error("Open at login: \(error.localizedDescription, privacy: .public)")
         }
         loginItem = SMAppService.mainApp.status
         // macOS may want the user to approve the login item first.

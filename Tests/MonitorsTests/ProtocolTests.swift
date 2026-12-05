@@ -1,5 +1,5 @@
 import Testing
-@testable import PixelsMatters
+@testable import Monitors
 
 struct ColorModeTests {
     /// Link descriptions read from an LG UltraFine 6K (SLSGetDisplayOutputModeLinkDescriptions).

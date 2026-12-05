@@ -1,3 +1,5 @@
+import Design
+import Monitors
 import SwiftUI
 
 struct MenuView: View {
@@ -12,48 +14,24 @@ struct MenuView: View {
     var body: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 0) {
-                ScrollView {
-                    // One section per display, between hairlines.
-                    VStack(spacing: 0) {
-                        ForEach(manager.displays) { display in
-                            if display !== manager.displays.first {
-                                Hairline()
-                                    .padding(.horizontal, Self.margin)
-                            }
-                            DisplayCard(display: display, showsMainControl: manager.displays.count > 1) {
-                                manager.makeMain(display)
-                            }
-                            .padding(.horizontal, Self.margin)
-                            .padding(.vertical, 14)
-                        }
-                    }
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
-                .frame(maxHeight: maxListHeight)
-                .fixedSize(horizontal: false, vertical: true)
+                DisplayList(manager: manager, isOpen: isOpen, margin: Self.margin)
+                    // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
+                    .frame(maxHeight: maxListHeight)
+                    .fixedSize(horizontal: false, vertical: true)
                 Footer(manager: manager)
             }
         }
         .frame(width: 340)
         .background(WindowReader { window in
             panel = window
-            if window?.isKeyWindow == true { didOpen() }
+            if window?.isKeyWindow == true { isOpen = true }
         })
         // The panel becomes key each time it opens, and resigns when it closes.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-            if isPanel(notification) { didOpen() }
+            if isPanel(notification) { isOpen = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notification in
             if isPanel(notification) { isOpen = false }
-        }
-        // While open, the sliders follow the brightness keys macOS handles itself (built-in panel, Apple displays).
-        .task(id: isOpen) {
-            guard isOpen else { return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(500))
-                manager.followSystemBrightness()
-            }
         }
     }
 
@@ -64,11 +42,6 @@ struct MenuView: View {
 
     private func isPanel(_ notification: Notification) -> Bool {
         panel != nil && (notification.object as? NSWindow) === panel
-    }
-
-    private func didOpen() {
-        manager.refresh()
-        isOpen = true
     }
 }
 

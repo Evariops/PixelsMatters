@@ -3,8 +3,8 @@ import Foundation
 
 /// `PixelsMatters --dump`: prints what the app sees for each display, without changing anything. The decisions
 /// are the controller's own (`BrightnessControl`, `ResolutionOverride.status`), from a single look.
-enum Diagnostics {
-    static func dump() {
+package enum Diagnostics {
+    package static func dump() {
         if !PrivateAPI.isVerifiedSystem {
             let version = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
             print("macOS \(version): link mode calls were only checked on macOS \(PrivateAPI.verifiedMajorVersions), color modes and the brightness HUD are off.\n")
