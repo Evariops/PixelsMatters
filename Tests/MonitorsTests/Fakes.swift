@@ -99,7 +99,7 @@ final class ManualClock: Clock, @unchecked Sendable {
 
     private let lock = NSLock()
     private var current = Instant(offset: .zero)
-    private var sleepers: [UUID: (deadline: Instant, continuation: CheckedContinuation<Void, Error>)] = [:]
+    private var sleepers: [UUID: (deadline: Instant, continuation: CheckedContinuation<Void, any Error>)] = [:]
 
     var now: Instant { lock.withLock { current } }
     var minimumResolution: Duration { .zero }
@@ -108,7 +108,7 @@ final class ManualClock: Clock, @unchecked Sendable {
         try Task.checkCancellation()
         let id = UUID()
         try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 let isDue = lock.withLock {
                     guard deadline > current else { return true }
                     sleepers[id] = (deadline, continuation)
