@@ -8,6 +8,8 @@
 	<string>PixelsMatters</string>
 	<key>CFBundleExecutable</key>
 	<string>PixelsMatters</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.evariops.pixelsmatters</string>
 	<key>CFBundleInfoDictionaryVersion</key>
