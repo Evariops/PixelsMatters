@@ -35,6 +35,19 @@ enum Diagnostics {
                 print("  Brightness  \(DisplayDetails.brightness(fallback))")
             }
 
+            let connection = Connections.read(display: id)
+            let link = [
+                connection.transportName,
+                connection.thunderboltBandwidth.map(Connection.gigabits),
+                connection.thunderboltDevice,
+                connection.displayPort.map { "video in a DisplayPort tunnel, \($0.label)" },
+                // Over Thunderbolt, the input the EDID declares is the tunnel's DisplayPort.
+                connection.edid.map { edid in
+                    "EDID \(edid.version)" + (connection.kind == .thunderbolt ? "" : edid.interface.map { ", \($0) input" } ?? "")
+                },
+            ].compactMap { $0 }
+            print("  Connection  \(link.isEmpty ? "unknown" : link.joined(separator: " · "))")
+
             let modes = Displays.modes(of: id).map(ModeInfo.init)
             let currentMode = CGDisplayCopyDisplayMode(id).map(ModeInfo.init)
             let plan = ResolutionPlanner.plan(modes: modes, current: currentMode)

@@ -2,54 +2,144 @@ import os
 import ServiceManagement
 import SwiftUI
 
-/// The app's settings and what it knows of each display, in the menu's look: sections between hairlines on a
-/// translucent window.
+/// A page of the settings window.
+enum SettingsPage: Hashable {
+    case general
+    /// A display, by identity: its ID may change when it is plugged in again.
+    case display(String)
+}
+
+/// The settings window, in two panes: the pages on the left (General, then one per connected display), the one
+/// picked on the right, in the menu's look.
 struct SettingsView: View {
     let manager: DisplayManager
 
+    @State private var selection: SettingsPage?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 210)
+            Rectangle()
+                .fill(Palette.hairline)
+                .frame(width: 1)
+            ScrollView {
+                page
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: 440)
+        }
+        .frame(height: 600)
+        .containerBackground(.thinMaterial, for: .window)
+        .onAppear {
+            if selection == nil { selection = .general }
+        }
+        // The display shown was unplugged.
+        .onChange(of: manager.displays.map(\.identity)) { _, identities in
+            if case let .display(identity)? = selection, !identities.contains(identity) {
+                selection = .general
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        List(selection: $selection) {
+            SidebarRow(icon: "gearshape", title: "General")
+                .tag(SettingsPage.general)
+            Section("Displays") {
+                ForEach(manager.displays) { display in
+                    SidebarRow(
+                        icon: display.isBuiltin ? "laptopcomputer" : "display",
+                        title: display.name,
+                        subtitle: display.isMain ? "Main" : display.isMirror ? "Mirror" : nil
+                    )
+                    .tag(SettingsPage.display(display.identity))
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch selection {
+        case let .display(identity)?:
+            if let display = manager.displays.first(where: { $0.identity == identity }) {
+                // A fresh page per display: its connection is read again.
+                DisplayDetailsPage(display: display)
+                    .id(identity)
+            }
+        case .general?, nil:
+            GeneralPage()
+        }
+    }
+}
+
+private struct SidebarRow: View {
+    let icon: String
+    let title: String
+    var subtitle: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconTile(systemName: icon, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.sans(13))
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.sans(11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// The app's own settings.
+private struct GeneralPage: View {
     @Environment(\.appearsActive) private var appearsActive
     @State private var loginItem = SMAppService.mainApp.status
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(title: "General")
-                loginRow
-                if loginItem == .requiresApproval {
-                    Text("Waiting for approval in System Settings › General › Login Items.")
-                        .font(.sans(11.5))
-                        .foregroundStyle(Palette.muted)
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(title: "General")
+            HStack(spacing: 8) {
+                Text("Open at login")
+                    .font(.sans(13))
+                    .foregroundStyle(Palette.text)
+                Spacer(minLength: 6)
+                // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
+                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+            if loginItem == .requiresApproval {
+                Text("Waiting for approval in System Settings › General › Login Items.")
+                    .font(.sans(11.5))
+                    .foregroundStyle(Palette.muted)
+            }
+            if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                HStack {
+                    Text("Version")
+                        .font(.sans(13))
+                        .foregroundStyle(Palette.text)
+                    Spacer()
+                    Text(version)
+                        .font(.mono(11.5))
+                        .foregroundStyle(Palette.secondary)
+                        .textSelection(.enabled)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            ForEach(manager.displays) { display in
-                Hairline()
-                    .padding(.horizontal, 20)
-                DisplayDetailsSection(display: display)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
-            }
         }
-        .frame(width: 400)
-        .containerBackground(.thinMaterial, for: .window)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         // The login item can change in System Settings while this window is in the background.
         .onChange(of: appearsActive, initial: true) { _, active in
             if active { loginItem = SMAppService.mainApp.status }
-        }
-    }
-
-    private var loginRow: some View {
-        HStack(spacing: 8) {
-            Text("Open at login")
-                .font(.sans(13))
-                .foregroundStyle(Palette.text)
-            Spacer(minLength: 6)
-            // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
-            Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
         }
     }
 

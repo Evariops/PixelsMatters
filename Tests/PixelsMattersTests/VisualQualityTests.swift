@@ -157,11 +157,20 @@ struct ColorPreferenceTests {
 
 struct DisplayDetailsTests {
     @Test func describesThePanel() {
+        #expect(DisplayDetails.panel(width: 6144, height: 3456, isReported: true) == "6144 × 3456 px · 6K")
+        #expect(DisplayDetails.panel(width: 3024, height: 1964, isReported: false) == "3024 × 1964 px · guessed")
         // A 27" 4K: 24 × 13.5 inches.
-        #expect(DisplayDetails.panel(width: 3840, height: 2160, millimeters: CGSize(width: 609.6, height: 342.9), isReported: true)
-            == "3840 × 2160 px · 27.5″ · 160 ppi")
-        #expect(DisplayDetails.panel(width: 3024, height: 1964, millimeters: .zero, isReported: false)
-            == "3024 × 1964 px · guessed")
+        #expect(DisplayDetails.size(pixelWidth: 3840, millimeters: CGSize(width: 609.6, height: 342.9)) == "27.5″ · 160 ppi")
+        #expect(DisplayDetails.size(pixelWidth: 3840, millimeters: .zero) == nil)
+    }
+
+    @Test func namesTheManufacturerAndTheDate() {
+        #expect(DisplayDetails.manufacturer(vendorID: 0x1E6D) == "LG Electronics · GSM")
+        // An ID the app does not name: the letters alone.
+        #expect(DisplayDetails.manufacturer(vendorID: 0x0E0E) == "CPN")
+        #expect(DisplayDetails.manufactured(week: 12, year: 2025) == "Week 12, 2025")
+        #expect(DisplayDetails.manufactured(week: 255, year: 2024) == "Model year 2024")
+        #expect(DisplayDetails.manufactured(week: 0, year: 1990) == nil)
     }
 
     @Test func listsTheOtherRefreshRates() {
@@ -175,5 +184,67 @@ struct DDCLevelTests {
         #expect(DDCPacket.level(49, of: 100) == 0.49)
         #expect(DDCPacket.level(120, of: 100) == 1)
         #expect(DDCPacket.level(0, of: 0) == 0)
+    }
+}
+
+struct DisplayNamingTests {
+    @Test func decodesThePNPIDOfTheVendorNumber() {
+        #expect(Manufacturers.code(vendorID: 0x1E6D) == "GSM") // LG
+        #expect(Manufacturers.code(vendorID: 0x0610) == "APP") // Apple
+        #expect(Manufacturers.code(vendorID: 0x10AC) == "DEL") // Dell
+        #expect(Manufacturers.code(vendorID: 0) == nil)
+        #expect(Manufacturers.code(vendorID: 0x8000) == nil)
+        #expect(Manufacturers.name(vendorID: 0x0610) == "Apple")
+    }
+
+    @Test(arguments: [
+        (1920, 1080, "FHD"), (2560, 1440, "QHD"), (3840, 2160, "4K"), (5120, 2880, "5K"),
+        (6144, 3456, "6K"), (6016, 3384, "6K"), (3440, 1440, "UWQHD"), (7680, 4320, "8K"),
+    ])
+    func namesCommonDefinitions(width: Int, height: Int, name: String) {
+        #expect(ResolutionClass.name(width: width, height: height) == name)
+    }
+
+    @Test func leavesOtherPanelsUnnamed() {
+        #expect(ResolutionClass.name(width: 3456, height: 2234) == nil) // MacBook Pro 16"
+    }
+}
+
+struct ConnectionTests {
+    /// The LG UltraFine 6K's hints, from the I/O Registry: EDID 1.4, DisplayPort input, 10 bits per color.
+    @Test func readsTheEDIDHeaderOfTheHints() throws {
+        let edid = try #require(EDIDHeader(uuid: "1E6DE177-0000-0000-0C23-0104B5462778"))
+        #expect(edid.manufacturer == "GSM")
+        #expect(edid.productCode == 0x77E1)
+        #expect(edid.week == 12)
+        #expect(edid.year == 2025)
+        #expect(edid.version == "1.4")
+        #expect(edid.isDigital)
+        #expect(edid.bitsPerColor == 10)
+        #expect(edid.interface == "DisplayPort")
+        #expect(EDIDHeader(uuid: "not a uuid") == nil)
+    }
+
+    /// What its Thunderbolt DP adapter reports: rate 3, lanes 2, bandwidth 260 (in 100 Mb/s).
+    @Test func describesTheDisplayPortLink() {
+        let link = DisplayPortLink(rateCode: 3, laneCode: 2, reportedBandwidth: 26)
+        #expect(link.label == "HBR3 × 4 lanes · 25.9 Gb/s")
+        #expect(link.label(namingLanes: false) == "HBR3 × 4 · 25.9 Gb/s")
+        // A rate the USB4 codes do not cover: the reported bandwidth, and the raw codes.
+        #expect(DisplayPortLink(rateCode: 9, laneCode: 2, reportedBandwidth: 77.6).label == "Rate 9, lanes 2 · 77.6 Gb/s")
+    }
+
+    @Test func namesThunderboltByLaneSpeed() {
+        #expect(Connection.thunderboltName(speedCode: 2) == "Thunderbolt 5")
+        #expect(Connection.thunderboltName(speedCode: 4) == "Thunderbolt 3 or 4, USB4")
+        #expect(Connection.thunderboltName(speedCode: nil) == "Thunderbolt")
+        #expect(Connection.gigabits(80) == "80 Gb/s")
+    }
+
+    /// 6K at 60 Hz in 10-bit RGB needs 38.2 Gb/s: on a 25.9 Gb/s link, it is compressed.
+    @Test func tellsCompressionOnlyWhenItIsCertain() {
+        let pixels = 6144.0 * 3456 * 60
+        #expect(Connection.usesCompression(pixelsPerSecond: pixels, bitsPerPixel: 30, link: 25.92) == true)
+        #expect(Connection.usesCompression(pixelsPerSecond: pixels, bitsPerPixel: 30, link: 77.37) == nil)
     }
 }
