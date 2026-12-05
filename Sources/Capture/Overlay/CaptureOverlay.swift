@@ -41,6 +41,12 @@ final class CaptureOverlay {
     let tools = ToolState()
     private var screens: [(panel: Panel, view: CaptureView)] = []
     private var toolbar: NSView?
+    /// The hovered tool's name and letter, under the toolbar.
+    private var hint: HintHost?
+    private var tracker: HoverTracker?
+    private var hovered: Tool?
+    /// Before the hint first shows: crossing the toolbar on the way elsewhere shows nothing.
+    private var hintDelay: Task<Void, Never>?
     /// The screen of each mark, oldest first.
     private var history: [Int] = []
     private var observers: [any NSObjectProtocol] = []
@@ -75,6 +81,22 @@ final class CaptureOverlay {
     /// giving that screen the keyboard.
     private final class ToolbarHost: NSHostingView<CaptureToolbar> {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    /// Seen, never in the way: clicks and drags go through to the screen under it.
+    private final class HintHost: NSHostingView<ToolHint> {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    /// The pointer over the toolbar. Tooltips wait for their app to be active, which
+    /// PixelsMatters never is over the overlay; this follows the pointer whatever the active app.
+    private final class HoverTracker: NSResponder {
+        var onMove: (NSEvent) -> Void = { _ in }
+        var onExit: () -> Void = {}
+
+        override func mouseEntered(with event: NSEvent) { onMove(event) }
+        override func mouseMoved(with event: NSEvent) { onMove(event) }
+        override func mouseExited(with event: NSEvent) { onExit() }
     }
 
     init(frozen: [FrozenScreen]) {
@@ -191,6 +213,78 @@ final class CaptureOverlay {
         screen.view.superview?.addSubview(host)
         toolbar = host
         screen.view.isOverToolbar = { [weak host] point in host?.frame.insetBy(dx: -4, dy: -4).contains(point) ?? false }
+        addHint(to: host)
+    }
+
+    private func addHint(to host: ToolbarHost) {
+        let hint = HintHost(rootView: ToolHint(tool: .select))
+        hint.appearance = NSAppearance(named: .darkAqua)
+        hint.wantsLayer = true
+        hint.alphaValue = 0
+        host.superview?.addSubview(hint)
+        self.hint = hint
+        let tracker = HoverTracker()
+        tracker.onMove = { [weak self, weak host] event in
+            guard let self, let host else { return }
+            let x = host.convert(event.locationInWindow, from: nil).x
+            hover(CaptureToolbar.tool(atX: x, width: host.bounds.width))
+        }
+        tracker.onExit = { [weak self] in self?.hover(nil) }
+        host.addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: tracker))
+        // A tracking area doesn't keep its owner.
+        self.tracker = tracker
+    }
+
+    /// After a moment over the toolbar, then at once from one tool to the next; gone as soon as
+    /// the pointer leaves.
+    private func hover(_ tool: Tool?) {
+        guard !isCleared, tool != hovered else { return }
+        hovered = tool
+        guard let tool else {
+            hintDelay?.cancel()
+            hintDelay = nil
+            fadeHint(in: false)
+            return
+        }
+        if let hint, hint.alphaValue > 0 {
+            placeHint(tool)
+        } else if hintDelay == nil {
+            hintDelay = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard let self, !Task.isCancelled else { return }
+                hintDelay = nil
+                guard let hovered else { return }
+                placeHint(hovered)
+                fadeHint(in: true)
+            }
+        }
+    }
+
+    private func placeHint(_ tool: Tool) {
+        guard let hint, let toolbar, let screen = toolbar.superview?.bounds.size else { return }
+        hint.rootView = ToolHint(tool: tool)
+        let size = hint.fittingSize
+        hint.frame = CGRect(origin: Self.hintOrigin(size: size, under: tool, toolbar: toolbar.frame, in: screen), size: size)
+    }
+
+    private func fadeHint(in shown: Bool) {
+        guard let hint, (hint.alphaValue > 0) != shown else { return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            hint.animator().alphaValue = shown ? 1 : 0
+        }
+    }
+
+    /// Centered under the tool's button, just below the toolbar, or above it when the toolbar is
+    /// at the bottom of the screen; kept inside the screen. All from the screen's top-left corner.
+    static func hintOrigin(size: CGSize, under tool: Tool, toolbar: CGRect, in screen: CGSize) -> CGPoint {
+        let gap: CGFloat = 6, margin: CGFloat = 8
+        let center = toolbar.minX + CaptureToolbar.buttonCenter(of: tool, width: toolbar.width)
+        let x = min(max((center - size.width / 2).rounded(), margin), screen.width - size.width - margin)
+        let below = toolbar.maxY + gap
+        let y = below + size.height <= screen.height - margin ? below : toolbar.minY - gap - size.height
+        return CGPoint(x: x, y: y.rounded())
     }
 
     /// Centered under `icon`, a few points below the menu bar, kept inside the screen. `icon` and
@@ -295,6 +389,9 @@ final class CaptureOverlay {
         isCleared = true
         stopListening()
         toolbar?.isHidden = true
+        hintDelay?.cancel()
+        hintDelay = nil
+        hint?.isHidden = true
         for screen in screens { screen.view.clear() }
     }
 
@@ -309,6 +406,8 @@ final class CaptureOverlay {
 
     func close() {
         stopListening()
+        hintDelay?.cancel()
+        hintDelay = nil
         for screen in screens { screen.panel.orderOut(nil) }
         screens.removeAll()
         // While it still may: the app below sets its own as soon as the pointer moves.
@@ -326,12 +425,36 @@ final class CaptureOverlay {
 }
 
 /// The tools, as flat chips in a small dark bar; the one in hand is lit.
-private struct CaptureToolbar: View {
+struct CaptureToolbar: View {
     let tools: ToolState
     let select: (Tool) -> Void
 
+    static let spacing: CGFloat = 4
+    static let padding: CGFloat = 6
+
+    /// The tool under `x`, from the left edge of a bar `width` wide: the nearest one, so that
+    /// the gaps between buttons don't count as leaving them. The buttons are all as wide.
+    static func tool(atX x: CGFloat, width: CGFloat) -> Tool {
+        let tools = Tool.allCases
+        let pitch = buttonWidth(in: width) + spacing
+        let index = Int(((x - padding + spacing / 2) / pitch).rounded(.down))
+        return tools[min(max(index, 0), tools.count - 1)]
+    }
+
+    /// The middle of `tool`'s button, from the left edge of a bar `width` wide.
+    static func buttonCenter(of tool: Tool, width: CGFloat) -> CGFloat {
+        let index = CGFloat(Tool.allCases.firstIndex(of: tool) ?? 0)
+        let button = buttonWidth(in: width)
+        return padding + (button + spacing) * index + button / 2
+    }
+
+    private static func buttonWidth(in width: CGFloat) -> CGFloat {
+        let count = CGFloat(Tool.allCases.count)
+        return (width - padding * 2 - spacing * (count - 1)) / count
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Self.spacing) {
             ForEach(Tool.allCases) { tool in
                 Button {
                     select(tool)
@@ -341,13 +464,39 @@ private struct CaptureToolbar: View {
                         .frame(width: 18)
                 }
                 .buttonStyle(.flat(isOn: tools.tool == tool))
-                .help("\(tool.name)   \(String(tool.key).uppercased())")
                 .accessibilityLabel(tool.name)
             }
         }
-        .padding(6)
+        .padding(Self.padding)
         .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.regularMaterial))
         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Palette.raisedEdge, lineWidth: 1))
+        .fixedSize()
+    }
+}
+
+/// The hovered tool: its name, and the letter that picks it in a small sunken key.
+struct ToolHint: View {
+    let tool: Tool
+
+    var body: some View {
+        let key = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        let chip = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 7) {
+            Text(tool.name)
+                .font(.sans(11.5, weight: .medium))
+                .foregroundStyle(Palette.text)
+            Text(String(tool.key).uppercased())
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(Palette.secondary)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(key.fill(Palette.well))
+                .overlay(key.strokeBorder(Palette.wellEdge, lineWidth: 1))
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(chip.fill(.regularMaterial))
+        .overlay(chip.strokeBorder(Palette.raisedEdge, lineWidth: 1))
         .fixedSize()
     }
 }

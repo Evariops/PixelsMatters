@@ -26,6 +26,32 @@ struct ToolbarTests {
         #expect(origin.y == 30)
     }
 
+    @Test("the pointer's place on the bar tells the tool, the gaps going to the nearest")
+    func toolUnderPointer() {
+        // 6 pt of padding, then five 36 pt buttons 4 pt apart.
+        #expect(CaptureToolbar.tool(atX: 1, width: 208) == .select)
+        #expect(CaptureToolbar.tool(atX: 24, width: 208) == .select)
+        #expect(CaptureToolbar.tool(atX: 43, width: 208) == .select)
+        #expect(CaptureToolbar.tool(atX: 45, width: 208) == .arrow)
+        #expect(CaptureToolbar.tool(atX: 104, width: 208) == .blur)
+        #expect(CaptureToolbar.tool(atX: 207, width: 208) == .highlight)
+        #expect(CaptureToolbar.buttonCenter(of: .select, width: 208) == 24)
+        #expect(CaptureToolbar.buttonCenter(of: .blur, width: 208) == 104)
+    }
+
+    @Test("the hint sits under the hovered button, above it when the toolbar is at the bottom")
+    func hint() {
+        let screen = CGSize(width: 1728, height: 1117)
+        let hint = CGSize(width: 90, height: 24)
+        let top = CGRect(x: 1000, y: 30, width: 208, height: 36)
+        #expect(CaptureOverlay.hintOrigin(size: hint, under: .blur, toolbar: top, in: screen) == CGPoint(x: 1059, y: 72))
+        let bottom = CGRect(x: 760, y: 1117 - 36 - 28, width: 208, height: 36)
+        #expect(CaptureOverlay.hintOrigin(size: hint, under: .select, toolbar: bottom, in: screen).y == CGFloat(1053 - 6 - 24))
+        // Near the right edge, kept on the screen.
+        let edge = CGRect(x: 1512, y: 30, width: 208, height: 36)
+        #expect(CaptureOverlay.hintOrigin(size: hint, under: .highlight, toolbar: edge, in: screen).x == CGFloat(1728 - 90 - 8))
+    }
+
     @Test("without the icon, centered near the bottom of the screen")
     func withoutIcon() {
         let origin = CaptureOverlay.toolbarOrigin(atBottomOf: CGSize(width: 1728, height: 1117), size: size)
