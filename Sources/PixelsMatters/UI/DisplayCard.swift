@@ -6,9 +6,9 @@ struct DisplayCard: View {
     let makeMain: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
             header
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 BrightnessRow(display: display)
                 ResolutionRow(display: display)
                 OverrideRow(display: display)
@@ -17,33 +17,37 @@ struct DisplayCard: View {
                     ColorConfirmation(display: display, pending: pending)
                 }
             }
-            .padding(.horizontal, 6)
         }
     }
 
+    /// The display's icon and name, with the size it looks like and how sharp that renders.
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: display.isBuiltin ? "laptopcomputer" : "display")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
-            Text(display.name)
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-            Spacer(minLength: 6)
+        HStack(spacing: 12) {
+            IconTile(systemName: display.isBuiltin ? "laptopcomputer" : "display")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(display.name)
+                    .font(.display(15))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+                if let step = currentStep {
+                    SharpnessLabel(size: "\(step.width) × \(step.height)", sharpness: display.resolution.sharpness(of: step))
+                        .font(.sans(12, weight: .medium))
+                }
+            }
+            Spacer(minLength: 8)
             if showsMainControl {
-                // Filled on the main display; on the others, a click makes it main.
+                // On for the main display; on the others, a click makes it main.
                 Button("Main") {
                     if !display.isMain { makeMain() }
                 }
-                .glassChip(isOn: display.isMain)
+                .buttonStyle(.flat(isOn: display.isMain))
                 .help(display.isMain ? "Main display" : "Make this the main display")
             }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 4)
-        .frame(height: 28)
-        .glassEffect(.regular, in: .capsule)
+    }
+
+    private var currentStep: ResolutionStep? {
+        display.resolution.currentIndex.map { display.resolution.steps[$0] }
     }
 }
 
@@ -113,7 +117,8 @@ private struct ResolutionRow: View {
                     }
                 } else {
                     Text(size(at: 0))
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.sans(12, weight: .medium))
+                        .foregroundStyle(Palette.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -146,15 +151,15 @@ private struct OverrideRow: View {
             ControlRow(icon: "plus.viewfinder", reservesValue: false) {
                 HStack(spacing: 6) {
                     Text(caption)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(display.overrideError == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                        .font(.sans(12))
+                        .foregroundStyle(display.overrideError == nil ? Palette.secondary : Palette.amber)
                         .lineLimit(1)
                         .help(display.overrideError ?? "")
                     Spacer(minLength: 0)
                     Button(display.isInstallingOverride ? "…" : replacesForeign ? "Replace" : "Install") {
                         display.installOverride()
                     }
-                    .glassChip(isOn: false)
+                    .buttonStyle(.flat)
                     .disabled(display.isInstallingOverride)
                     .help(installHelp)
                 }
@@ -162,8 +167,8 @@ private struct OverrideRow: View {
         case .pendingActivation?:
             ControlRow(icon: "arrow.clockwise", reservesValue: false) {
                 Text(display.isBuiltin ? "Restart to activate the resolutions" : "Reconnect to activate the resolutions")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.sans(12))
+                    .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(display.isBuiltin
@@ -190,27 +195,26 @@ private struct OverrideRow: View {
     }
 }
 
-/// "3312 × 1863 ● softened": the size, and how crisp it renders on this panel.
+/// "● 3312 × 1863 softened": the size, and how crisp it renders on this panel, green when sharp.
 private struct SharpnessLabel: View {
     let size: String
     let sharpness: Sharpness
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
+            StatusDot(kind: dot)
             Text(size)
-            Circle()
-                .fill(color)
-                .frame(width: 6, height: 6)
+                .foregroundStyle(Palette.text)
             Text(sharpness.label)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.muted)
         }
     }
 
-    private var color: Color {
+    private var dot: StatusDot.Kind {
         switch sharpness {
-        case .sharp: .green
-        case .softened: .yellow
-        case .blurry: .orange
+        case .sharp: .live
+        case .softened: .caution
+        case .blurry: .problem
         }
     }
 }
@@ -254,7 +258,7 @@ private struct OptionsRow: View {
     @ViewBuilder private var trailingChips: some View {
         if display.hdrSupported {
             Button("HDR") { display.setHDR(!display.hdrEnabled) }
-                .glassChip(isOn: display.hdrEnabled)
+                .buttonStyle(.field(isOn: display.hdrEnabled))
         }
         if display.refreshRates.count > 1, let current = display.currentRefreshRate {
             rateMenu(current: current)
@@ -262,7 +266,7 @@ private struct OptionsRow: View {
     }
 
     private var presetMenu: some View {
-        Menu(display.activePreset?.shortName ?? "Preset") {
+        ChipMenu(title: display.activePreset?.shortName ?? "Preset") {
             ForEach(display.presets, id: \.self) { preset in
                 Toggle(preset.name, isOn: Binding(
                     get: { preset.index == display.activePreset?.index },
@@ -270,37 +274,24 @@ private struct OptionsRow: View {
                 ))
             }
         }
-        .menuStyle(.button)
-        .glassChip(isOn: false)
-        .fixedSize()
         .help(display.activePreset?.name ?? "")
     }
 
     private func colorMenu(modes: [ColorMode], current: ColorMode) -> some View {
         let warning = display.colorWarning
-        return Menu {
+        return ChipMenu(title: current.label, warns: warning != nil) {
             ForEach(modes, id: \.self) { mode in
                 Toggle(mode == warning?.better ? "\(mode.label) (recommended)" : mode.label, isOn: Binding(
                     get: { mode == current },
                     set: { if $0 { display.selectColorMode(mode) } }
                 ))
             }
-        } label: {
-            if warning != nil {
-                Label(current.label, systemImage: "exclamationmark.triangle.fill")
-            } else {
-                Text(current.label)
-            }
         }
-        .menuStyle(.button)
-        .glassChip(isOn: false)
-        .tint(warning != nil ? .orange : nil)
-        .fixedSize()
         .help(warning.map { "\($0.message). Recommended: \($0.better.label)." } ?? "")
     }
 
     private func rateMenu(current: Double) -> some View {
-        Menu(RefreshRates.label(current)) {
+        ChipMenu(title: RefreshRates.label(current)) {
             ForEach(display.refreshRates, id: \.self) { rate in
                 Toggle(RefreshRates.label(rate), isOn: Binding(
                     get: { abs(rate - current) < 0.01 },
@@ -308,9 +299,6 @@ private struct OptionsRow: View {
                 ))
             }
         }
-        .menuStyle(.button)
-        .glassChip(isOn: false)
-        .fixedSize()
     }
 }
 
@@ -322,13 +310,14 @@ private struct ColorConfirmation: View {
         ControlRow(icon: "clock.arrow.circlepath", reservesValue: false) {
             HStack(spacing: 6) {
                 Text("Reverting in \(pending.secondsLeft) s")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.sans(12, weight: .medium))
                     .monospacedDigit()
+                    .foregroundStyle(Palette.text)
                 Spacer(minLength: 0)
                 Button("Revert") { display.revertColorMode() }
-                    .glassChip(isOn: false)
+                    .buttonStyle(.flat)
                 Button("Keep") { display.keepColorMode() }
-                    .glassChip(isOn: true)
+                    .buttonStyle(.flat(isOn: true))
             }
         }
     }

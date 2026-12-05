@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct MenuView: View {
+    /// Between the panel's edges and its content.
+    static let margin: CGFloat = 16
+
     let manager: DisplayManager
     /// The panel this view lives in: the settings window posts the same key notifications.
     @State private var panel: NSWindow?
@@ -8,17 +11,23 @@ struct MenuView: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
-            VStack(spacing: 10) {
+            // One section per display, between hairlines.
+            VStack(spacing: 0) {
                 ForEach(manager.displays) { display in
+                    if display !== manager.displays.first {
+                        Hairline()
+                            .padding(.horizontal, Self.margin)
+                    }
                     DisplayCard(display: display, showsMainControl: manager.displays.count > 1) {
                         manager.makeMain(display)
                     }
+                    .padding(.horizontal, Self.margin)
+                    .padding(.vertical, 14)
                 }
                 Footer(manager: manager)
             }
         }
-        .padding(8)
-        .frame(width: 320)
+        .frame(width: 340)
         .background(WindowReader { window in
             panel = window
             if window?.isKeyWindow == true { didOpen() }
@@ -56,38 +65,42 @@ private struct Footer: View {
     var body: some View {
         VStack(spacing: 4) {
             // Stops short of the corner: the round buttons have the space above them.
-            Divider()
-                .padding(.leading, 8)
-                .padding(.trailing, FooterButtons.width + 8)
+            Hairline()
+                .padding(.leading, MenuView.margin)
+                .padding(.trailing, FooterButtons.width + FooterButtons.inset * 2)
             if manager.needsKeysPermission {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: "keyboard")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.secondary)
                     Text("Brightness keys for external displays")
+                        .foregroundStyle(Palette.text)
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Button("Allow") { manager.requestKeysPermission() }
-                        .glassChip(isOn: false)
+                        .buttonStyle(.flat)
                         .help("macOS needs Accessibility access so that F1/F2 adjust the display under the pointer.")
                 }
-                .padding(.horizontal, 8)
-                .frame(height: 24)
+                .padding(.horizontal, MenuView.margin)
+                .padding(.vertical, 4)
             }
             HStack(spacing: 0) {
                 Spacer()
                 FooterButtons()
             }
+            .padding([.trailing, .bottom], FooterButtons.inset)
         }
-        .font(.system(size: 11, weight: .medium))
+        .font(.sans(12))
     }
 }
 
 /// Settings and Quit, as small round buttons in the panel's corner, with the hovered one's name to their left.
 /// The corner one sits as far from the right edge as from the bottom one, so that it follows the curve.
 private struct FooterButtons: View {
-    static let diameter: CGFloat = 22
+    static let diameter: CGFloat = 24
     static let spacing: CGFloat = 6
     static let width = diameter * 2 + spacing
+    /// From the panel's right and bottom edges: the corner button is concentric with the panel's corner.
+    static let inset: CGFloat = 8
 
     @Environment(\.openSettings) private var openSettings
     @State private var label = ""
@@ -96,7 +109,7 @@ private struct FooterButtons: View {
     var body: some View {
         HStack(spacing: Self.spacing) {
             Text(label)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Palette.muted)
                 .opacity(showsLabel ? 1 : 0)
             RoundButton(name: "Settings", shortcut: ",", onHover: hover) {
                 // An accessory app's windows open behind the frontmost app unless it is activated.
@@ -105,14 +118,14 @@ private struct FooterButtons: View {
             } symbol: {
                 // Symmetric, so the symbol's bounds are centered on the gear.
                 Image(systemName: "gearshape")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 13))
             }
-            RoundButton(name: "Quit", shortcut: "q", onHover: hover) {
+            RoundButton(name: "Quit", shortcut: "q", hoverTint: Palette.danger, onHover: hover) {
                 NSApp.terminate(nil)
             } symbol: {
                 PowerSymbol()
-                    .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .frame(width: 11, height: 11)
+                    .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    .frame(width: 12, height: 12)
             }
         }
     }
@@ -134,6 +147,8 @@ private struct FooterButtons: View {
 private struct RoundButton<Symbol: View>: View {
     let name: String
     let shortcut: KeyEquivalent
+    /// The disc's color under the pointer, when not the neutral one.
+    var hoverTint: Color?
     let onHover: (String, Bool) -> Void
     let action: () -> Void
     @ViewBuilder let symbol: () -> Symbol
@@ -143,10 +158,10 @@ private struct RoundButton<Symbol: View>: View {
     var body: some View {
         Button(action: action) {
             symbol()
-                .foregroundStyle(isHovered ? .primary : .secondary)
+                .foregroundStyle(isHovered ? Palette.text : Palette.secondary)
                 .frame(width: FooterButtons.diameter, height: FooterButtons.diameter)
-                .background(Circle().fill(Color.primary.opacity(isHovered ? 0.16 : 0.1)))
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                .background(Circle().fill(fill))
+                .overlay(Circle().strokeBorder(edge, lineWidth: 1))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -156,6 +171,16 @@ private struct RoundButton<Symbol: View>: View {
             withAnimation(.easeOut(duration: 0.15)) { isHovered = hovering }
             onHover(name, hovering)
         }
+    }
+
+    private var fill: Color {
+        guard isHovered else { return Palette.raised }
+        return hoverTint?.opacity(0.25) ?? Color.primary.opacity(0.16)
+    }
+
+    private var edge: Color {
+        guard isHovered else { return Palette.raisedEdge }
+        return hoverTint?.opacity(0.45) ?? Color.primary.opacity(0.2)
     }
 }
 

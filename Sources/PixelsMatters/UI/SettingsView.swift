@@ -2,7 +2,8 @@ import os
 import ServiceManagement
 import SwiftUI
 
-/// The app's settings and what it knows of each display, in the menu's look: glass capsules on a translucent window.
+/// The app's settings and what it knows of each display, in the menu's look: sections between hairlines on a
+/// translucent window.
 struct SettingsView: View {
     let manager: DisplayManager
 
@@ -10,23 +11,26 @@ struct SettingsView: View {
     @State private var loginItem = SMAppService.mainApp.status
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    loginRow
-                    if loginItem == .requiresApproval {
-                        Text("Waiting for approval in System Settings › General › Login Items.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 12)
-                    }
-                }
-                ForEach(manager.displays) { display in
-                    DisplayDetailsSection(display: display)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(title: "General")
+                loginRow
+                if loginItem == .requiresApproval {
+                    Text("Waiting for approval in System Settings › General › Login Items.")
+                        .font(.sans(11.5))
+                        .foregroundStyle(Palette.muted)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            ForEach(manager.displays) { display in
+                Hairline()
+                    .padding(.horizontal, 20)
+                DisplayDetailsSection(display: display)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 16)
+            }
         }
-        .padding(16)
         .frame(width: 400)
         .containerBackground(.thinMaterial, for: .window)
         // The login item can change in System Settings while this window is in the background.
@@ -37,12 +41,9 @@ struct SettingsView: View {
 
     private var loginRow: some View {
         HStack(spacing: 8) {
-            Image(systemName: "power.circle")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .frame(width: 16)
             Text("Open at login")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.sans(13))
+                .foregroundStyle(Palette.text)
             Spacer(minLength: 6)
             // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
             Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
@@ -50,10 +51,6 @@ struct SettingsView: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .frame(height: 28)
-        .glassEffect(.regular, in: .capsule)
     }
 
     private var opensAtLogin: Bool { loginItem == .enabled || loginItem == .requiresApproval }

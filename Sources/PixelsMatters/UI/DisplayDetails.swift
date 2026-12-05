@@ -99,56 +99,59 @@ enum DisplayDetails {
     }
 }
 
-/// One display in the settings window: its name in a glass capsule, as in the menu, then its details,
-/// labels right-aligned against the values, in groups.
+/// One display in the settings window: its icon and name, as in the menu, then its details in groups, each
+/// label on the left and its value read out on the right.
 struct DisplayDetailsSection: View {
     let display: DisplayController
 
-    /// Fits the longest label; a fixed column keeps every row and every display aligned.
-    private let labelWidth: CGFloat = 80
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: display.isBuiltin ? "laptopcomputer" : "display")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                IconTile(systemName: display.isBuiltin ? "laptopcomputer" : "display", size: 32)
                 Text(display.name)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.display(15))
+                    .foregroundStyle(Palette.text)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 if display.isMain {
-                    Text("Main")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
+                    MainBadge()
                 }
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 12)
-            .frame(height: 28)
-            .glassEffect(.regular, in: .capsule)
 
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(DisplayDetails.groups(of: display), id: \.self) { group in
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 6) {
                         ForEach(group, id: \.self) { row in
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            HStack(alignment: .firstTextBaseline, spacing: 16) {
                                 Text(row.label)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: labelWidth, alignment: .trailing)
+                                    .font(.sans(12.5))
+                                    .foregroundStyle(Palette.text)
+                                    .fixedSize()
+                                // Wraps rather than truncates, should a value not fit.
                                 Text(row.value)
-                                    .fontWeight(.medium)
-                                    .monospacedDigit()
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .font(.mono(11.5))
+                                    .foregroundStyle(Palette.secondary)
+                                    .multilineTextAlignment(.trailing)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
                                     .textSelection(.enabled)
                             }
                         }
                     }
                 }
             }
-            .font(.system(size: 11))
-            .padding(.horizontal, 12)
         }
+    }
+}
+
+/// "MAIN", in a thin frame: a state, not a button.
+private struct MainBadge: View {
+    var body: some View {
+        Text("MAIN")
+            .font(.mono(9.5))
+            .tracking(0.8)
+            .foregroundStyle(Palette.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.raisedEdge, lineWidth: 1))
     }
 }

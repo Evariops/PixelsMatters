@@ -10,26 +10,26 @@ struct ControlRow<Control: View>: View {
     @ViewBuilder let control: () -> Control
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             control()
             if reservesValue {
                 Text(value ?? "")
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
+                    .font(.mono(12))
+                    .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                    .frame(width: 38, alignment: .trailing)
+                    .frame(width: 46, alignment: .trailing)
             }
             Image(systemName: icon)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 14)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondary)
+                .frame(width: 16)
         }
-        .frame(minHeight: 20)
+        .frame(minHeight: 22)
     }
 }
 
-/// Thin Tahoe-style slider. The white knob turns into a Liquid Glass lens while it is dragged,
-/// like the system sliders on macOS 26. An optional bubble floats above the knob,
+/// Thin Tahoe-style slider, filled with the accent color. The white knob turns into a Liquid Glass lens
+/// while it is dragged, like the system sliders on macOS 26. An optional bubble floats above the knob,
 /// only while the slider is hovered or dragged.
 struct GlassSlider<Bubble: View>: View {
     @Binding var value: Double
@@ -43,13 +43,13 @@ struct GlassSlider<Bubble: View>: View {
     private let bubble: (() -> Bubble)?
 
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorScheme) private var colorScheme
     @State private var isDragging = false
     @State private var isHovered = false
     @State private var bubbleWidth: CGFloat = 60
 
     private let trackHeight: CGFloat = 4
-    private let knob = CGSize(width: 22, height: 14)
+    /// Smaller than the system's: in this panel of hairlines and small type, its size dominated.
+    private let knob = CGSize(width: 14, height: 9)
 
     init(
         value: Binding<Double>, accessibilityTitle: String, accessibilityValue: String, landmarks: [Double] = [],
@@ -81,14 +81,14 @@ struct GlassSlider<Bubble: View>: View {
             let center = knob.width / 2 + travel * min(1, max(0, value))
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.primary.opacity(0.14))
+                    .fill(Color.primary.opacity(0.2))
                     .frame(height: trackHeight)
                 Capsule()
-                    .fill(colorScheme == .dark ? Color.white : Color.accentColor)
+                    .fill(Palette.accent)
                     .frame(width: center, height: trackHeight)
                 ForEach(landmarks, id: \.self) { landmark in
                     Circle()
-                        .fill(Color.gray)
+                        .fill(Palette.muted)
                         .frame(width: 4, height: 4)
                         .position(x: knob.width / 2 + travel * landmark, y: proxy.size.height / 2)
                 }
@@ -137,7 +137,7 @@ struct GlassSlider<Bubble: View>: View {
 
     private func bubbleView(_ content: () -> Bubble) -> some View {
         content()
-            .font(.system(size: 11, weight: .semibold))
+            .font(.sans(12, weight: .medium))
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, 9)
@@ -217,18 +217,148 @@ struct WindowReader: NSViewRepresentable {
     }
 }
 
-extension View {
-    /// `.glassProminent` when on, `.glass` otherwise, as a small capsule.
-    @ViewBuilder
-    func glassChip(isOn: Bool) -> some View {
-        Group {
-            if isOn {
-                buttonStyle(.glassProminent)
-            } else {
-                buttonStyle(.glass)
+/// The thin line between the sections of the menu and of the settings.
+struct Hairline: View {
+    var body: some View {
+        Rectangle()
+            .fill(Palette.hairline)
+            .frame(height: 1)
+    }
+}
+
+/// A display's icon in a small raised tile, beside its name.
+struct IconTile: View {
+    let systemName: String
+    var size: CGFloat = 36
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        Image(systemName: systemName)
+            .font(.system(size: size * 0.45, weight: .light))
+            .foregroundStyle(Palette.text)
+            .frame(width: size, height: size)
+            .background(shape.fill(Palette.raised))
+            .overlay(shape.strokeBorder(Palette.raisedEdge, lineWidth: 1))
+    }
+}
+
+/// A small flat button. A raised one acts; a sunken one, a field, holds a choice. Either turns blue when on.
+struct FlatButtonStyle: ButtonStyle {
+    enum Kind {
+        case raised, field
+    }
+
+    var kind = Kind.raised
+    var isOn = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        FlatButton(label: configuration.label, kind: kind, isOn: isOn, isPressed: configuration.isPressed)
+    }
+
+    private struct FlatButton<Label: View>: View {
+        let label: Label
+        let kind: Kind
+        let isOn: Bool
+        let isPressed: Bool
+
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var isHovered = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+            label
+                .font(.sans(12, weight: isOn ? .semibold : .medium))
+                .foregroundStyle(isOn || isHovered ? Palette.text : Palette.secondary)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 24)
+                .background(shape.fill(fill))
+                .overlay(shape.strokeBorder(edge, lineWidth: 1))
+                .contentShape(shape)
+                .opacity(isEnabled ? 1 : 0.4)
+                .onHover { isHovered = $0 }
+        }
+
+        private var fill: Color {
+            if isOn { return Palette.accent.opacity(isPressed ? 0.45 : 0.3) }
+            if isPressed { return Color.primary.opacity(0.16) }
+            if isHovered { return Color.primary.opacity(0.11) }
+            return kind == .raised ? Palette.raised : Palette.well
+        }
+
+        private var edge: Color {
+            if isOn { return Palette.accent.opacity(0.85) }
+            if isHovered { return Color.primary.opacity(0.2) }
+            return kind == .raised ? Palette.raisedEdge : Palette.wellEdge
+        }
+    }
+}
+
+extension ButtonStyle where Self == FlatButtonStyle {
+    static var flat: FlatButtonStyle { FlatButtonStyle() }
+    static func flat(isOn: Bool) -> FlatButtonStyle { FlatButtonStyle(isOn: isOn) }
+    static func field(isOn: Bool = false) -> FlatButtonStyle { FlatButtonStyle(kind: .field, isOn: isOn) }
+}
+
+/// A small round mark of state: filled for a live signal or a problem, a ring for a caution, gray when idle.
+struct StatusDot: View {
+    enum Kind {
+        case idle, live, caution, problem
+    }
+
+    let kind: Kind
+
+    var body: some View {
+        Circle()
+            .strokeBorder(color, lineWidth: 1.5)
+            .background(Circle().fill(kind == .live || kind == .problem ? color : .clear))
+            .frame(width: 8, height: 8)
+    }
+
+    private var color: Color {
+        switch kind {
+        case .idle: Palette.muted
+        case .live: Palette.live
+        case .caution, .problem: Palette.amber
+        }
+    }
+}
+
+/// A choice among a few values, as a field that opens the list.
+struct ChipMenu<Content: View>: View {
+    let title: String
+    /// Marks the current value with a warning sign.
+    var warns = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu(content: content) {
+            HStack(spacing: 4) {
+                if warns {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Palette.amber)
+                }
+                Text(title)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
             }
         }
-        .buttonBorderShape(.capsule)
-        .controlSize(.mini)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.field())
+        .fixedSize()
+    }
+}
+
+/// A section's name, in small spaced capitals.
+struct SectionLabel: View {
+    let title: String
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.mono(10.5))
+            .tracking(1.3)
+            .foregroundStyle(Palette.muted)
     }
 }
