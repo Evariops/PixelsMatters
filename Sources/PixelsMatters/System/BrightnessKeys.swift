@@ -92,9 +92,13 @@ final class BrightnessKeys {
               let nsEvent = NSEvent(cgEvent: event), nsEvent.subtype.rawValue == 8,
               let key = decode(data1: nsEvent.data1) else { return pass }
 
-        let fine = nsEvent.modifierFlags.isSuperset(of: [.option, .shift])
+        let flags = nsEvent.modifierFlags
+        let fine = flags.isSuperset(of: [.option, .shift])
+        // Option alone opens System Settings › Displays: that one is macOS's.
+        let opensSettings = flags.contains(.option) && !flags.contains(.shift)
         let handled = MainActor.assumeIsolated { () -> Bool in
-            key.isDown ? keys.handler(key.up, fine) : keys.lastPressWasHandled
+            if opensSettings { return false }
+            return key.isDown ? keys.handler(key.up, fine) : keys.lastPressWasHandled
         }
         if key.isDown { MainActor.assumeIsolated { keys.lastPressWasHandled = handled } }
         return handled ? nil : pass
