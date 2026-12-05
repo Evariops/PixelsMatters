@@ -63,11 +63,17 @@ enum ResolutionOverride {
         return Array(Set(all)).sorted()
     }
 
-    /// What the file declares: Apple's entries as they are (some carry flags), then ours.
-    static func allEntries(native: PixelSize, system: [String: Any]?) -> [Data] {
-        let apple = (system?[key] as? [Data]) ?? []
-        let known = Set(apple)
-        return apple + entries(native: native).map(encode).filter { !known.contains($0) }
+    /// What the file declares: Apple's entries as they are (some carry flags), then ours, then the backing sizes of
+    /// the modes in use. WindowServer restores each display's mode and place at startup from what it saved for the
+    /// displays connected; when one of those modes is gone, it resets them all, resolution and arrangement. A size
+    /// from an earlier list, BetterDisplay's or ours, stays as long as a display uses it.
+    static func allEntries(native: PixelSize, system: [String: Any]?, keeping inUse: [PixelSize] = []) -> [Data] {
+        var entries = (system?[key] as? [Data]) ?? []
+        var known = Set(entries)
+        for entry in self.entries(native: native).map(encode) + inUse.map(encode) where known.insert(entry).inserted {
+            entries.append(entry)
+        }
+        return entries
     }
 
     static func encode(_ size: PixelSize) -> Data {
@@ -86,12 +92,12 @@ enum ResolutionOverride {
     }
 
     /// The override file: Apple's keys, overlaid with those of the file in place, then our list and marker.
-    static func plist(for target: Target, existing: [String: Any]?, system: [String: Any]?) throws -> Data {
+    static func plist(for target: Target, existing: [String: Any]?, system: [String: Any]?, keeping inUse: [PixelSize] = []) throws -> Data {
         var dictionary = system ?? [:]
         for (key, value) in existing ?? [:] { dictionary[key] = value }
         dictionary["DisplayVendorID"] = Int(target.vendor)
         dictionary["DisplayProductID"] = Int(target.product)
-        dictionary[key] = allEntries(native: target.native, system: system)
+        dictionary[key] = allEntries(native: target.native, system: system, keeping: inUse)
         dictionary[markerKey] = listVersion
         return try PropertyListSerialization.data(fromPropertyList: dictionary, format: .xml, options: 0)
     }
@@ -128,7 +134,8 @@ enum ResolutionOverride {
         let installedEntries = Set(list)
         let isOurs = installed?[markerKey] != nil || installedEntries == Set(entries(native: native).map(encode))
         guard isOurs else { return .foreign }
-        guard installedEntries == Set(allEntries(native: native, system: system)) else { return .outdated }
+        // Sizes kept for the modes in use come on top.
+        guard Set(allEntries(native: native, system: system)).isSubset(of: installedEntries) else { return .outdated }
         return isLoaded(native: native, modes: modes) ? .active : .pendingActivation
     }
 
@@ -175,11 +182,13 @@ enum OverrideInstaller {
     /// Backups kept per display: the first one, which holds what was there before PixelsMatters, and the latest.
     static let keptBackups = 5
 
-    static func install(_ target: ResolutionOverride.Target, displayName: String) async throws {
+    /// `inUse`: the backing sizes of the modes the target's displays run, kept in the list.
+    static func install(_ target: ResolutionOverride.Target, displayName: String, keeping inUse: [PixelSize]) async throws {
         let data = try ResolutionOverride.plist(
             for: target,
             existing: ResolutionOverride.readPlist(at: target.path),
-            system: ResolutionOverride.readPlist(at: target.systemPath)
+            system: ResolutionOverride.readPlist(at: target.systemPath),
+            keeping: inUse
         )
         if FileManager.default.contents(atPath: target.path) == data { return }
         try backUp(target)

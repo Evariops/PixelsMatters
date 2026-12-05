@@ -215,9 +215,13 @@ final class DisplayController: Identifiable {
         guard let target = ResolutionOverride.Target(display: id, plan: resolution), !isInstallingOverride else { return }
         isInstallingOverride = true
         overrideError = nil
+        // Every display of this model reads the same file: the sizes they run now stay in it.
+        let inUse = Displays.controllableIDs()
+            .filter { CGDisplayVendorNumber($0) == target.vendor && CGDisplayModelNumber($0) == target.product }
+            .compactMap { CGDisplayCopyDisplayMode($0).map { PixelSize(width: $0.pixelWidth, height: $0.pixelHeight) } }
         Task {
             do {
-                try await OverrideInstaller.install(target, displayName: name)
+                try await OverrideInstaller.install(target, displayName: name, keeping: inUse)
             } catch OverrideInstallError.cancelled {
                 // The user dismissed the authorization dialog.
             } catch {

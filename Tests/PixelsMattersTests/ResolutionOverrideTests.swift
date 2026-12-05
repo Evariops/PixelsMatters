@@ -71,6 +71,23 @@ struct ResolutionOverrideTests {
         #expect(!entries.contains(Data([0, 0, 0, 1, 0, 0, 0, 1])))
     }
 
+    /// The built-in panel ran 2385 × 1541 from BetterDisplay's list, which ours lacks: without it, WindowServer reset
+    /// both displays' resolution and arrangement at the next start.
+    @Test func theSizeInUseStaysInTheList() throws {
+        let target = ResolutionOverride.Target(vendor: 0x610, product: 0xA05F, native: builtIn)
+        let inUse = PixelSize(width: 4770, height: 3082)
+        #expect(!ResolutionOverride.allEntries(native: builtIn, system: appleBuiltIn).contains(ResolutionOverride.encode(inUse)))
+
+        let data = try ResolutionOverride.plist(for: target, existing: nil, system: appleBuiltIn, keeping: [inUse, builtIn])
+        let plist = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        let entries = try #require(plist["scale-resolutions"] as? [Data])
+        #expect(entries.last == ResolutionOverride.encode(inUse))
+        #expect(entries.count == Set(entries).count) // the native size, already there, is not added twice
+
+        // The extra size does not make the list look outdated.
+        #expect(ResolutionOverride.status(installed: plist, system: appleBuiltIn, native: builtIn, modes: []) == .pendingActivation)
+    }
+
     @Test func applesEntriesAreNotRepeated() {
         let system: [String: Any] = ["scale-resolutions": [ResolutionOverride.encode(builtIn)]]
         let entries = ResolutionOverride.allEntries(native: builtIn, system: system)
