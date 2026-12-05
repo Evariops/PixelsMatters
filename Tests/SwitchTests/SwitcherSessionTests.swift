@@ -42,6 +42,15 @@ struct SwitcherSessionTests {
         #expect(session.selectedWindow == nil)
     }
 
+    @Test("no room for the tiles: open reports it, so the host closes rather than shows nothing")
+    func noRoom() {
+        var session = SwitcherSession()
+        let shown = session.open(
+            snapshot([window(1), window(2)]), viewport: Rect(x: 0, y: 0, width: 80, height: 80))
+        #expect(!shown)
+        #expect(session.layout.tiles.isEmpty)
+    }
+
     @Test("off-screen windows show on another Space, when focused before, or with their app hidden")
     func membership() {
         var session = SwitcherSession()

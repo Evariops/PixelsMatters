@@ -19,6 +19,8 @@ final class SwitcherController {
     }
     /// Show the selected window where it really is, as if in front.
     var previewsSelection = true
+    /// Draw the next open's labels and icons ahead, once closed. Off with the switcher.
+    var prewarms = true
 
     /// Asked before every open; `false` cancels it (e.g. Screen Recording missing).
     var canOpen: () -> Bool = { true }
@@ -61,8 +63,16 @@ final class SwitcherController {
     private var previewTasks: [WindowID: Task<Void, Never>] = [:]
     /// Full-size captures: the selection's and the next window's (each weighs tens of MB).
     private var previewCaptures: [WindowID: WindowPreview] = [:]
-    /// The capture on screen, held while its layer shows it: SCK reuses released buffers.
-    private var shownPreview: WindowPreview?
+    /// The capture on screen, and its window, held while its layer shows it: SCK reuses
+    /// released buffers.
+    private var shownPreview: (id: WindowID, capture: WindowPreview)?
+    /// Windows whose close is under way: a second click on the button waits for the first.
+    private var closing: Set<WindowID> = []
+    /// Bumped by each prewarm, so that an older one still running stops.
+    private var warmGeneration = 0
+    /// VoiceOver was on at the open: each selection is announced.
+    private var announces = false
+    private var announced: WindowID?
     private var needsRender = false
     private var renderedVersion = -1
     private static let fadeDuration: Float = 0.12
@@ -103,6 +113,9 @@ final class SwitcherController {
         defer { Log.signposter.endInterval("open", signpost) }
 
         let size = host.prepare()
+        view.screenScale = host.targetScale()
+        let scale = view.backingScale
+        setTextureScale(scale)
         let snapshot = source.snapshot()
         let viewport = Rect(x: 0, y: 0, width: Float(size.width), height: Float(size.height))
         guard session.open(snapshot, viewport: viewport, config: layoutConfig, reverse: reverse)
@@ -115,7 +128,7 @@ final class SwitcherController {
         thumbnails.retain(ids)
         labels.retain(ids, appsOf: session.windows)
         icons.retain(appsOf: session.windows)
-        thumbnails.refresh(thumbnailRequests(), session: session.openCount)
+        thumbnails.refresh(thumbnailRequests(scale: scale), session: session.openCount)
 
         emphasis.snap(to: session.selectedID)
         accent = Self.systemAccent()
@@ -124,6 +137,8 @@ final class SwitcherController {
         pointerActive = false
         hoveredClose = nil
         quitAllHovered = false
+        announces = NSWorkspace.shared.isVoiceOverEnabled
+        announced = nil
         fade = host.isPersistent ? 1 : 0
         host.setOpacity(CGFloat(fade))
         host.present()
@@ -138,6 +153,10 @@ final class SwitcherController {
 
     func close() {
         view.stopTicking()
+        if let state = firstFrameSignpost {
+            Log.signposter.endInterval("first frame", state)
+            firstFrameSignpost = nil
+        }
         for task in previewTasks.values { task.cancel() }
         previewTasks.removeAll()
         previewCaptures.removeAll()
@@ -150,7 +169,7 @@ final class SwitcherController {
         frameTiles.removeAll(keepingCapacity: true)
         host?.dismiss()
         onChange()
-        if host?.isPersistent == false {
+        if host?.isPersistent == false, prewarms {
             // Titles change and windows come and go: get the next open's textures ready.
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(500)) { [weak self] in
                 self?.prewarm()
@@ -162,19 +181,23 @@ final class SwitcherController {
     /// copy of the session — so the first open after launch, or after new windows appear,
     /// doesn't pay for them.
     func prewarm() {
-        guard !session.isVisible, let host else { return }
+        guard prewarms, !session.isVisible, let host else { return }
         view.prepareTicking()
         let size = host.targetSize()
+        setTextureScale(host.targetScale() ?? view.backingScale)
         var next = session
         let viewport = Rect(x: 0, y: 0, width: Float(size.width), height: Float(size.height))
         guard next.open(source.snapshot(), viewport: viewport, config: layoutConfig) else {
             return
         }
-        warm(Array(zip(next.windows, next.layout.tiles.map(\.labelMaxAspect)))[...])
+        warmGeneration += 1
+        warm(
+            Array(zip(next.windows, next.layout.tiles.map(\.labelMaxAspect)))[...],
+            generation: warmGeneration)
     }
 
-    private func warm(_ items: ArraySlice<(WindowDescriptor, Float)>) {
-        guard !session.isVisible else { return }
+    private func warm(_ items: ArraySlice<(WindowDescriptor, Float)>, generation: Int) {
+        guard generation == warmGeneration, prewarms, !session.isVisible else { return }
         var budget = RasterBudget(3)
         var index = items.startIndex
         while index < items.endIndex {
@@ -185,7 +208,25 @@ final class SwitcherController {
             index += 1
         }
         guard index < items.endIndex else { return }
-        DispatchQueue.main.async { [weak self] in self?.warm(items[index...]) }
+        DispatchQueue.main.async { [weak self] in
+            self?.warm(items[index...], generation: generation)
+        }
+    }
+
+    /// Under memory pressure: keeps only what is on screen — nothing, once closed.
+    func trimMemory() {
+        let ids = Set(session.windows.lazy.map(\.id))
+        thumbnails.retain(ids)
+        labels.retain(ids, appsOf: session.windows)
+        icons.retain(appsOf: session.windows)
+        previewCaptures = previewCaptures.filter { $0.key == shownPreview?.id }
+    }
+
+    /// Labels, captions and icons are drawn at the size they show on this screen.
+    private func setTextureScale(_ scale: CGFloat) {
+        labels.scale = scale
+        captions.scale = scale
+        icons.scale = scale
     }
 
     // MARK: View input
@@ -258,6 +299,7 @@ final class SwitcherController {
             needsRender = true
         }
         if previewsSelection { updatePreview(dt) }
+        if announces { announceSelection() }
         if session.isQuitAllArmed {
             quitAllArmedFor += dt
             if quitAllArmedFor > Self.quitAllTimeout {
@@ -302,16 +344,21 @@ final class SwitcherController {
 
     /// Closes the window and drops its tile once it is really gone. An app that keeps it —
     /// unsaved changes, a confirmation sheet — leaves the tile in place instead of making it
-    /// blink out and back.
+    /// blink out and back. A second click while the first close is under way does nothing:
+    /// the window it would look for may already be gone.
     private func closeWindow(_ id: WindowID) {
-        guard let window = session.windows.first(where: { $0.id == id }) else { return }
+        guard let window = session.windows.first(where: { $0.id == id }),
+            closing.insert(id).inserted
+        else { return }
         let openCount = session.openCount
         Task {
+            defer { closing.remove(id) }
             guard await onCloseWindow(window) else {
                 Log.activation.notice("Window kept open by its app")
                 return
             }
             session.noteClosed(id)
+            forgetPreview(of: id)
             guard session.isVisible, session.openCount == openCount else { return }
             if session.removeWindow(id: id) {
                 needsRender = true
@@ -324,6 +371,20 @@ final class SwitcherController {
 
     /// A window closed outside the switcher.
     func noteClosed(_ id: WindowID) { session.noteClosed(id) }
+
+    /// VoiceOver reads nothing of a Metal layer: each new selection is announced instead.
+    private func announceSelection() {
+        guard let window = session.selectedWindow, window.id != announced else { return }
+        announced = window.id
+        let text =
+            window.title.isEmpty || window.title == window.appName
+            ? window.appName : "\(window.appName), \(window.title)"
+        NSAccessibility.post(
+            element: view, notification: .announcementRequested,
+            userInfo: [
+                .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+    }
 }
 
 // MARK: - Rendering
@@ -345,7 +406,9 @@ extension SwitcherController {
         view.place(panel: layout.panel)
         updateDisplayed()
         frameTiles.removeAll(keepingCapacity: true)
-        for (index, window) in windows.enumerated() {
+        // One per tile laid out: none when the viewport has no room for them.
+        for index in displayed.indices {
+            let window = windows[index]
             let thumbnail = thumbnails.thumbnail(for: window.id)?.texture
             // Rasterised for the tile at rest: the lift only moves it, never redraws it.
             let label = labels.label(
@@ -404,9 +467,10 @@ extension SwitcherController {
             Float(color.redComponent), Float(color.greenComponent), Float(color.blueComponent))
     }
 
-    /// On-screen windows only: the window server renders nothing for the others.
-    private func thumbnailRequests() -> [ThumbnailRequest] {
-        let scale = Float(view.backingScale)
+    /// On-screen windows only: the window server renders nothing for the others. Sized in
+    /// pixels of the screen the switcher opens on.
+    private func thumbnailRequests(scale: CGFloat) -> [ThumbnailRequest] {
+        let scale = Float(scale)
         return zip(session.windows, session.layout.tiles)
             .compactMap { window, tile in
                 guard window.isOnScreen else { return nil }
@@ -446,7 +510,9 @@ extension SwitcherController {
     }
 
     /// Captures window `id` at full size, unless it is already, or being. On landing, it is
-    /// shown if it is still the selection.
+    /// kept only if it is still the selection or the window after it — a sweep across the
+    /// tiles would otherwise pile up captures of tens of MB each — and shown if it is the
+    /// selection.
     private func capturePreview(of id: WindowID) {
         guard previewCaptures[id] == nil, previewTasks[id] == nil, previewable(id) != nil else {
             return
@@ -454,26 +520,44 @@ extension SwitcherController {
         let openCount = session.openCount
         previewTasks[id] = Task { [weak self] in
             let captured = await self?.thumbnails.preview(of: id)
-            guard let self, session.isVisible, session.openCount == openCount else { return }
+            guard let self, !Task.isCancelled, session.isVisible, session.openCount == openCount
+            else { return }
             previewTasks[id] = nil
             let selected = previewSchedule.isShowing && session.selectedID == id
             guard let captured else {
                 if selected { showPreview(of: nil) }
                 return
             }
+            guard id == session.selectedID || id == windowAfter(session.selectedID) else { return }
             previewCaptures[id] = captured
             if selected, let window = previewable(id) { show(captured, of: window) }
         }
     }
 
     private func show(_ capture: WindowPreview, of window: WindowDescriptor) {
-        shownPreview = capture
+        shownPreview = (window.id, capture)
         selectionPreview.show(capture.surface, over: window.frame)
         // Tab goes to the next window: capture it ahead, and keep only these two.
-        guard let index = session.windows.firstIndex(where: { $0.id == window.id }) else { return }
-        let next = session.windows[(index + 1) % session.windows.count].id
+        guard let next = windowAfter(window.id) else { return }
         previewCaptures = previewCaptures.filter { $0.key == window.id || $0.key == next }
         capturePreview(of: next)
+    }
+
+    /// The window is gone: its capture neither stays on screen nor is kept.
+    private func forgetPreview(of id: WindowID) {
+        previewCaptures[id] = nil
+        previewTasks.removeValue(forKey: id)?.cancel()
+        guard shownPreview?.id == id else { return }
+        shownPreview = nil
+        selectionPreview.showNothing()
+    }
+
+    /// The window Tab moves to from `id`.
+    private func windowAfter(_ id: WindowID?) -> WindowID? {
+        guard let id, let index = session.windows.firstIndex(where: { $0.id == id }) else {
+            return nil
+        }
+        return session.windows[(index + 1) % session.windows.count].id
     }
 
     /// Only windows the window server draws can be captured.

@@ -48,7 +48,7 @@ package struct SwitchSettingsPage: View {
                 HStack(spacing: 8) {
                     Button(copied ? "Copied" : "Copy Diagnostics", action: copyDiagnostics)
                         .buttonStyle(.flat)
-                        .help("Permissions, shortcut, and why each window is shown or not. No window title.")
+                        .help("Permissions, shortcut, and why each window is shown or not: app names, no window title.")
                     #if DEBUG
                     Button("Open Lab") { switcher.showLab() }
                         .buttonStyle(.flat)
@@ -131,10 +131,12 @@ private struct PermissionRow: View {
 }
 
 /// Records the trigger: click, then press the combination (Escape cancels). The current trigger
-/// is suspended meanwhile, so it can be recorded again. A combination without ⌘, ⌥ or ⌃ is
-/// refused: it would swallow plain typing in every app.
+/// is suspended meanwhile, so it can be recorded again — until the window loses the focus, since
+/// the recorder hears keys only in this app. A combination without ⌘, ⌥ or ⌃ is refused: it
+/// would swallow plain typing in every app.
 private struct TriggerRecorder: View {
     let switcher: WindowSwitcher
+    @Environment(\.appearsActive) private var appearsActive
     @State private var monitor: Any?
     @State private var hint: String?
 
@@ -142,13 +144,16 @@ private struct TriggerRecorder: View {
         VStack(alignment: .trailing, spacing: 3) {
             Button(isRecording ? "Press keys…" : KeyLabel.string(for: switcher.trigger), action: toggle)
                 .buttonStyle(.field(isOn: isRecording))
-            if let note = hint ?? (switcher.triggerUnavailable ? "Used by another app" : nil) {
+            if let note = hint ?? (switcher.triggerShared ? "Used by another app" : nil) {
                 Text(note)
                     .font(.sans(11))
                     .foregroundStyle(Palette.amber)
             }
         }
         .onDisappear(perform: stop)
+        .onChange(of: appearsActive) { _, active in
+            if !active, isRecording { stop() }
+        }
     }
 
     private var isRecording: Bool { monitor != nil }

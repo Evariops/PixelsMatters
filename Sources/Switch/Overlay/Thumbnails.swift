@@ -93,8 +93,8 @@ final class ScreenCaptureThumbnails: ThumbnailProviding {
 private final class Capturer: @unchecked Sendable {
     let device: any MTLDevice
     let store = ThumbnailStore()
-    /// The windows ScreenCaptureKit listed at this open, for the previews to reuse.
     private let lock = NSLock()
+    /// The windows ScreenCaptureKit listed at this open, for the previews to reuse.
     private var windows: [WindowID: SCWindow] = [:]
 
     init(device: any MTLDevice) {

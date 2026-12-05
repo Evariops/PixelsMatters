@@ -138,7 +138,8 @@ enum WindowList {
     }
 
     /// `onScreenFirst`, written into `result`'s storage. Plain scans rather than a rank
-    /// table: a few dozen on-screen ids, and no allocation.
+    /// table: the on-screen ids of every layer (menu bar and Dock included) are a hundred or
+    /// so, and nothing is allocated.
     static func onScreenFirst(
         zOrder: [WindowID], entries: [CGWindowInfo], into result: inout [CGWindowInfo]
     ) {
@@ -186,10 +187,16 @@ enum WindowList {
     static func frontWindow(
         of pid: ProcessID, in entries: [CGWindowInfo], filter: EnumerationFilter
     ) -> WindowID? {
+        frontEntry(of: pid, in: entries, filter: filter)?.windowID
+    }
+
+    /// `frontWindow`, with what was read of it.
+    static func frontEntry(
+        of pid: ProcessID, in entries: [CGWindowInfo], filter: EnumerationFilter
+    ) -> CGWindowInfo? {
         entries.first {
             $0.pid == pid && $0.isOnScreen
                 && filter.rejection(for: $0, ignoringTitle: true) == nil
-        }?
-        .windowID
+        }
     }
 }

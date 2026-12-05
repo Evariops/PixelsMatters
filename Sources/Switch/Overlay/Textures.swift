@@ -134,7 +134,12 @@ struct RasterBudget {
 final class IconTextures {
     private let device: any MTLDevice
     private var cache: [ProcessID: (any MTLTexture)?] = [:]
-    private let side = 256
+    /// Pixels per point of the screen shown on: a new scale redraws the icons at its size.
+    var scale: CGFloat = 2 {
+        didSet { if scale != oldValue { cache.removeAll() } }
+    }
+    /// Shown at up to ≈ 120 pt.
+    private var side: Int { Int((128 * scale).rounded()) }
 
     init(device: any MTLDevice) {
         self.device = device
@@ -145,6 +150,7 @@ final class IconTextures {
         if let cached = cache[pid] { return cached }
         guard budget.take() else { return nil }
         let image = NSRunningApplication(processIdentifier: pid)?.icon
+        let side = self.side
         let texture = image.flatMap { image in
             TextureFactory.appKitTexture(device: device, width: side, height: side) {
                 image.draw(in: NSRect(x: 0, y: 0, width: side, height: side))
@@ -165,8 +171,11 @@ final class IconTextures {
 final class CaptionTextures {
     private let device: any MTLDevice
     private var cache: [String: any MTLTexture] = [:]
-    /// Drawn at twice the size shown (13 pt captions, on Retina).
-    private static let font = NSFont.systemFont(ofSize: 26, weight: .medium)
+    /// Pixels per point of the screen shown on: drawn at the size shown (13 pt captions), so
+    /// they stay sharp at 1× too. A new scale redraws them.
+    var scale: CGFloat = 2 {
+        didSet { if scale != oldValue { cache.removeAll() } }
+    }
 
     init(device: any MTLDevice) {
         self.device = device
@@ -175,21 +184,23 @@ final class CaptionTextures {
     /// `text` in `color`, cached by text alone: each caption has one colour.
     func caption(_ text: String, color: NSColor = .white) -> (any MTLTexture)? {
         if let cached = cache[text] { return cached }
-        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: color]
-        let lineHeight = Self.font.ascender - Self.font.descender
+        let font = NSFont.systemFont(ofSize: 13 * scale, weight: .medium)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        let lineHeight = font.ascender - font.descender
         let width = Int((text as NSString).size(withAttributes: attributes).width.rounded(.up))
         let height = Int(lineHeight.rounded(.up))
         let texture = TextureFactory.appKitTexture(device: device, width: width, height: height) {
             (text as NSString)
-                .draw(at: NSPoint(x: 0, y: -Self.font.descender), withAttributes: attributes)
+                .draw(at: NSPoint(x: 0, y: -font.descender), withAttributes: attributes)
         }
         cache[text] = texture
         return texture
     }
 
-    /// The SF Symbol `name` in white, `side` pixels square.
-    func symbol(_ name: String, side: Int = 64) -> (any MTLTexture)? {
+    /// The SF Symbol `name` in white, `points` square at this scale.
+    func symbol(_ name: String, points: CGFloat = 14) -> (any MTLTexture)? {
         if let cached = cache[name] { return cached }
+        let side = Int((points * scale).rounded())
         let configuration =
             NSImage.SymbolConfiguration(
                 pointSize: CGFloat(side) * 0.8, weight: .semibold
@@ -219,23 +230,47 @@ final class LabelTextures {
     private struct Entry {
         let text: String
         let maxWidth: Int
-        let texture: any MTLTexture
+        /// `nil` when nothing could be drawn (a tile too narrow): not tried again each frame.
+        let texture: (any MTLTexture)?
+    }
+
+    /// Pixel metrics of a label ≈ 24 pt high, at one scale.
+    private struct Metrics {
+        let height: Int
+        let iconSide: Int
+        let gap: Int
+        /// Below this width the title is noise: the icon stays alone.
+        let minimumTextWidth: Int
+        let font: NSFont
+        let attributes: [NSAttributedString.Key: Any]
+
+        init(scale: CGFloat) {
+            height = Int((24 * scale).rounded())
+            iconSide = Int((22 * scale).rounded())
+            gap = Int((5 * scale).rounded())
+            minimumTextWidth = Int((30 * scale).rounded())
+            font = NSFont.systemFont(ofSize: 13 * scale, weight: .medium)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            attributes = [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: paragraph]
+        }
     }
 
     private let device: any MTLDevice
     private var cache: [WindowID: Entry] = [:]
     /// Each app's icon at `iconSide` pixels, `nil` for an app without one.
     private var appIcons: [ProcessID: CGImage?] = [:]
-    // Pixel metrics: drawn at the size it is shown on Retina (≈ 24 pt).
-    private let height = 48
-    private let iconSide = 44
-    private let gap = 10
-    private static let font = NSFont.systemFont(ofSize: 26, weight: .medium)
-    private static let attributes: [NSAttributedString.Key: Any] = {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byTruncatingTail
-        return [.font: font, .foregroundColor: NSColor.white, .paragraphStyle: paragraph]
-    }()
+    /// Pixels per point of the screen shown on: labels are drawn at the size they show, so a
+    /// 1× screen gets no 2× bitmap scaled down into aliasing. A new scale redraws them all.
+    var scale: CGFloat = 2 {
+        didSet {
+            guard scale != oldValue else { return }
+            metrics = Metrics(scale: scale)
+            cache.removeAll()
+            appIcons.removeAll()
+        }
+    }
+    private var metrics = Metrics(scale: 2)
 
     init(device: any MTLDevice) {
         self.device = device
@@ -247,11 +282,11 @@ final class LabelTextures {
         for window: WindowDescriptor, maxAspect: Float, budget: inout RasterBudget
     ) -> (any MTLTexture)? {
         let text = window.label
-        let maxWidth = Int(maxAspect * Float(height))
+        let maxWidth = Int(maxAspect * Float(metrics.height))
         let entry = cache[window.id]
         if let entry, entry.text == text, entry.maxWidth == maxWidth { return entry.texture }
         guard budget.take() else { return entry?.texture }
-        guard let texture = render(text, pid: window.pid, maxWidth: maxWidth) else { return nil }
+        let texture = render(text, pid: window.pid, maxWidth: maxWidth)
         cache[window.id] = Entry(text: text, maxWidth: maxWidth, texture: texture)
         return texture
     }
@@ -264,14 +299,14 @@ final class LabelTextures {
     }
 
     private func render(_ text: String, pid: ProcessID, maxWidth: Int) -> (any MTLTexture)? {
-        let attributes = Self.attributes
+        let (height, iconSide, attributes) = (metrics.height, metrics.iconSide, metrics.attributes)
         let icon = maxWidth >= iconSide ? appIcon(pid) : nil
-        let textX = icon == nil ? 0 : iconSide + gap
+        let textX = icon == nil ? 0 : iconSide + metrics.gap
         let measured = Int((text as NSString).size(withAttributes: attributes).width.rounded(.up))
-        // Below a few characters the title is noise: keep the icon alone.
-        let textWidth = maxWidth - textX >= 60 ? min(measured, maxWidth - textX) : 0
+        let room = maxWidth - textX
+        let textWidth = room >= metrics.minimumTextWidth ? min(measured, room) : 0
         let width = textWidth > 0 ? textX + textWidth : (icon == nil ? 0 : iconSide)
-        let lineHeight = Self.font.ascender - Self.font.descender
+        let lineHeight = metrics.font.ascender - metrics.font.descender
         return TextureFactory.appKitTexture(device: device, width: width, height: height) {
             if let icon {
                 NSGraphicsContext.current?.cgContext
@@ -291,8 +326,9 @@ final class LabelTextures {
 
     private func appIcon(_ pid: ProcessID) -> CGImage? {
         if let icon = appIcons[pid] { return icon }
+        let side = metrics.iconSide
         let icon = NSRunningApplication(processIdentifier: pid)?.icon
-            .flatMap { TextureFactory.bitmap($0, side: iconSide) }
+            .flatMap { TextureFactory.bitmap($0, side: side) }
         appIcons[pid] = .some(icon)
         return icon
     }

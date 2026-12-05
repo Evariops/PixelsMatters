@@ -4,13 +4,18 @@ import simd
 
 /// Typed reads and writes over the Accessibility API.
 enum AXAccess {
-    /// A hung app would otherwise block each call for the global ~6 s timeout.
+    /// A hung app would otherwise block each call for the global ~6 s default.
     static let messagingTimeout: Float = 0.5
 
+    /// Set on the system-wide element, the timeout holds for every element of the process; set
+    /// on one element, it would hold for that reference only. Done once, before the first use.
+    private static let processTimeout: Void = {
+        _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout)
+    }()
+
     static func application(_ pid: ProcessID) -> AXUIElement {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, messagingTimeout)
-        return app
+        _ = processTimeout
+        return AXUIElementCreateApplication(pid)
     }
 
     static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
@@ -47,11 +52,38 @@ enum AXAccess {
             height: Float(size.height))
     }
 
-    /// Whether `pid` still lists a window titled `title`: a closed window leaves the list, a
-    /// minimised one stays in it.
-    static func hasWindow(pid: ProcessID, titled title: String) -> Bool {
-        let windows = value(application(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
-        return windows.contains { string($0, kAXTitleAttribute) == title }
+    /// The app's windows on the current Space(s), minimised ones included; `nil` when it
+    /// doesn't answer — which is not the same as having none.
+    static func windows(of pid: ProcessID) -> [AXUIElement]? {
+        value(application(pid), kAXWindowsAttribute) as? [AXUIElement]
+    }
+
+    /// What `windows(of:)` reads of each window to tell it from the others.
+    static func candidate(_ element: AXUIElement) -> WindowMatching.Candidate {
+        WindowMatching.Candidate(title: string(element, kAXTitleAttribute), frame: frame(element))
+    }
+
+    /// Whether `element` is gone: a destroyed window's element is no longer valid — also when
+    /// closing it quit its app.
+    static func isInvalid(_ element: AXUIElement) -> Bool {
+        var role: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+            == .invalidUIElement
+    }
+
+    /// Whether `window`, which left the screen, was closed: its app no longer lists it, where a
+    /// minimised window stays listed. Compared by `element` when one is kept for it; otherwise
+    /// a window listed with its title, or at its place (its title may have changed since), is
+    /// taken for it. `nil` when the app doesn't answer. Blocking IPC: call it off the main
+    /// thread.
+    static func isClosed(_ window: CGWindowInfo, element: AXUIElement?) -> Bool? {
+        guard let listed = windows(of: window.pid) else { return nil }
+        if let element { return !listed.contains { CFEqual($0, element) } }
+        let title = window.title ?? ""
+        return !listed.contains { candidate in
+            (!title.isEmpty && string(candidate, kAXTitleAttribute) == title)
+                || WindowMatching.isAtPlace(frame(candidate), of: window.bounds)
+        }
     }
 
     @discardableResult
@@ -70,11 +102,22 @@ enum AXAccess {
     }
 }
 
+/// An Accessibility element handed from one thread to another. `AXUIElement` is an immutable
+/// reference whose calls are safe from any thread; it just isn't marked `Sendable`.
+struct ElementBox: @unchecked Sendable {
+    let element: AXUIElement
+
+    init(_ element: AXUIElement) {
+        self.element = element
+    }
+}
+
 /// The Accessibility elements of the windows seen since launch, by window id, kept from when
 /// each was on screen. Accessibility lists only the current Space's windows, but an element
 /// it handed out keeps working from another Space: raising it moves there. Filled by the
 /// focus tracker (each focus, and every window on screen at launch and after a Space
-/// change), emptied on destruction and app exit, read by activations.
+/// change), emptied on destruction, app exit and when a window no longer exists, read by
+/// activations.
 final class WindowElements: @unchecked Sendable {
     private struct Entry {
         let element: AXUIElement
@@ -103,23 +146,32 @@ final class WindowElements: @unchecked Sendable {
     }
 
     /// Finds the elements of `windows` (on screen) not known yet: same title, same place —
-    /// Accessibility has no window ids. An ambiguous pair is left out. Blocking IPC: call it
-    /// off the main thread.
+    /// Accessibility has no window ids. A window that could be either of two elements, or an
+    /// element that could be either of two windows, is left out. Blocking IPC: call it off
+    /// the main thread.
     func learn(_ windows: [CGWindowInfo]) {
         let unknown = windows.filter { !contains($0.windowID) }
         for pid in Set(unknown.map(\.pid)) {
-            let candidates = unknown.filter { $0.pid == pid }
-            let app = AXAccess.application(pid)
-            for element in AXAccess.value(app, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
-                guard let title = AXAccess.string(element, kAXTitleAttribute),
-                    let frame = AXAccess.frame(element)
+            guard let listed = AXAccess.windows(of: pid), !listed.isEmpty else { continue }
+            let candidates = listed.map(AXAccess.candidate)
+            var claims: [Int: [WindowID]] = [:]
+            for window in unknown where window.pid == pid {
+                guard
+                    let index = WindowMatching.index(
+                        title: window.title ?? "", frame: window.bounds, among: candidates,
+                        strict: true)
                 else { continue }
-                let matches = candidates.filter {
-                    $0.title == title && simd_distance($0.bounds.center, frame.center) <= 2
-                }
-                if matches.count == 1 { insert(element, for: matches[0].windowID, pid: pid) }
+                claims[index, default: []].append(window.windowID)
+            }
+            for (index, ids) in claims where ids.count == 1 {
+                insert(listed[index], for: ids[0], pid: pid)
             }
         }
+    }
+
+    /// Forgets the windows not in `alive`: ids are recycled, and the table would only grow.
+    func retain(_ alive: Set<WindowID>) {
+        lock.withLock { entries.dropKeys { !alive.contains($0) } }
     }
 
     func removeAll(pid: ProcessID) {
@@ -132,39 +184,28 @@ final class WindowElements: @unchecked Sendable {
 }
 
 /// Activation over the Accessibility API. The descriptor is matched to its `AXUIElement` by
-/// title, then frame — public API has no window-id mapping. An ambiguous match is refused
-/// rather than guessed: activating the wrong window is worse than a best-effort app switch.
+/// title and frame (`WindowMatching`) — public API has no window-id mapping. A doubtful match
+/// is refused rather than guessed: activating, let alone closing, the wrong window is worse
+/// than a best-effort app switch.
 struct AXActivationBackend: WindowActivating {
     let elements: WindowElements
-    /// Frame-center tolerance, in points, when titles don't decide.
-    private static let frameTolerance: Float = 2
 
-    func resolve(_ window: WindowDescriptor) -> AXUIElement? {
-        let app = AXAccess.application(window.pid)
-        guard let windows = AXAccess.value(app, kAXWindowsAttribute) as? [AXUIElement],
-            !windows.isEmpty
-        else {
+    func resolve(_ window: WindowDescriptor, strict: Bool) -> AXUIElement? {
+        guard let windows = AXAccess.windows(of: window.pid), !windows.isEmpty else {
             // Debug only: polled while a Space switch is under way.
             Log.activation.debug("No Accessibility windows for pid \(window.pid)")
             return nil
         }
-        let titled =
-            window.title.isEmpty
-            ? [] : windows.filter { AXAccess.string($0, kAXTitleAttribute) == window.title }
-        if titled.count == 1 { return titled[0] }
-        let candidates = titled.isEmpty ? windows : titled
-        if candidates.count == 1 { return candidates[0] }
-
-        var best: (element: AXUIElement, distance: Float)?
-        for candidate in candidates {
-            guard let frame = AXAccess.frame(candidate) else { continue }
-            let distance = simd_distance(frame.center, window.frame.center)
-            if distance < best?.distance ?? .infinity { best = (candidate, distance) }
+        guard
+            let index = WindowMatching.index(
+                title: window.title, frame: window.frame, among: windows.map(AXAccess.candidate),
+                strict: strict)
+        else {
+            Log.activation.notice(
+                "No certain window for pid \(window.pid) among \(windows.count)")
+            return nil
         }
-        if let best, best.distance <= Self.frameTolerance { return best.element }
-        Log.activation.notice(
-            "Ambiguous window for pid \(window.pid): \(candidates.count) candidates")
-        return nil
+        return windows[index]
     }
 
     func isMinimized(_ target: AXUIElement) -> Bool {
@@ -218,9 +259,7 @@ struct AXActivationBackend: WindowActivating {
     }
 
     func hasWindowsHere(_ pid: ProcessID) -> Bool {
-        let windows =
-            AXAccess.value(AXAccess.application(pid), kAXWindowsAttribute) as? [AXUIElement]
-        return !(windows?.isEmpty ?? true)
+        !(AXAccess.windows(of: pid)?.isEmpty ?? true)
     }
 
     func isFocused(_ target: AXUIElement, pid: ProcessID) -> Bool {
@@ -231,10 +270,13 @@ struct AXActivationBackend: WindowActivating {
         return CFEqual(focused, target)
     }
 
-    func isOpen(_ target: AXUIElement, pid: ProcessID) -> Bool {
-        let windows =
-            AXAccess.value(AXAccess.application(pid), kAXWindowsAttribute) as? [AXUIElement]
-        return windows?.contains { CFEqual($0, target) } ?? false
+    func isOpen(_ target: AXUIElement, pid: ProcessID) -> Bool? {
+        if AXAccess.isInvalid(target) { return false }
+        guard let windows = AXAccess.windows(of: pid) else {
+            // No answer from an app that quit with its last window: closed all the same.
+            return NSRunningApplication(processIdentifier: pid) == nil ? false : nil
+        }
+        return windows.contains { CFEqual($0, target) }
     }
 
     /// Presses the window's own close button, like a click on its red traffic light.

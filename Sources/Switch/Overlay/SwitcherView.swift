@@ -13,9 +13,17 @@ final class SwitcherView: NSView {
     private let metalView = NSView()
     private let backdrop = SwitcherView.makeBackdrop(cornerRadius: 24)
     private var link: CADisplayLink?
+    /// When the previous frame was shown: each tick gets the time really elapsed.
+    private var lastFrame: CFTimeInterval?
 
     var blurEnabled = true {
         didSet { if !blurEnabled { backdrop.isHidden = true } }
+    }
+
+    /// Pixels per point of the screen the switcher opens on, when the host knows it: a panel
+    /// moved there while ordered out may still report its former screen's.
+    var screenScale: CGFloat? {
+        didSet { if screenScale != oldValue { updateDrawableSize() } }
     }
 
     init(device: any MTLDevice) {
@@ -28,6 +36,10 @@ final class SwitcherView: NSView {
         metalView.layer = metalLayer
         // Siblings, not nested: the thumbnails must not inherit the backdrop's alpha.
         addSubview(metalView)
+        // VoiceOver sees one element; the controller announces each selection.
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Window switcher")
     }
 
     private static func makeLayer(device: any MTLDevice) -> CAMetalLayer {
@@ -107,6 +119,7 @@ final class SwitcherView: NSView {
 
     func startTicking() {
         prepareTicking()
+        lastFrame = nil
         link?.isPaused = false
     }
 
@@ -115,7 +128,7 @@ final class SwitcherView: NSView {
     }
 
     var backingScale: CGFloat {
-        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        screenScale ?? window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -171,13 +184,18 @@ final class SwitcherView: NSView {
     override func scrollWheel(with event: NSEvent) {
         // Inertia keeps scrolling long after the fingers lift: ignore it.
         guard event.momentumPhase.isEmpty else { return }
-        let dx = Float(event.scrollingDeltaX)
-        let dy = Float(event.scrollingDeltaY)
+        // A trackpad reports points; a mouse wheel reports lines, one step each.
+        let unit = event.hasPreciseScrollingDeltas ? 1 : SwitcherSession.scrollStep
+        let dx = Float(event.scrollingDeltaX) * unit
+        let dy = Float(event.scrollingDeltaY) * unit
         controller?.scroll(abs(dx) > abs(dy) ? dx : -dy)
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        controller?.tick(link.targetTimestamp - link.timestamp)
+        // A frame that ran long, or was skipped, counts in full: fades and timeouts keep time.
+        let elapsed = lastFrame.map { link.timestamp - $0 } ?? (link.targetTimestamp - link.timestamp)
+        lastFrame = link.timestamp
+        controller?.tick(max(0, elapsed))
     }
 
     private func updateDrawableSize() {

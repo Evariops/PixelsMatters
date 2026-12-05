@@ -5,7 +5,7 @@ import Foundation
 /// window title is included.
 @MainActor
 final class Diagnostics {
-    var hotkeyRegistered = false
+    var hotkeyRegistration = "none"
     var lastActivation = "—"
     var activationFailures = 0
 
@@ -16,7 +16,7 @@ final class Diagnostics {
         PixelsMatters \(version), Switch
         Screen Recording: \(permissions.screenRecording ? "granted" : "missing")
         Accessibility: \(permissions.accessibility ? "granted" : "missing")
-        Trigger: \(hotkey)  registered=\(hotkeyRegistered)
+        Trigger: \(hotkey)  registration: \(hotkeyRegistration)
         Secure input active: \(IsSecureEventInputEnabled())
         Last activation: \(lastActivation)
         Activation failures: \(activationFailures)

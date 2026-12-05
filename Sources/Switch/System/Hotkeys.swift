@@ -4,23 +4,49 @@ import Carbon.HIToolbox
 /// Main-thread only — Carbon dispatches hot-key events on the main run loop.
 @MainActor
 final class HotkeyRegistrar {
+    /// How a shortcut was registered.
+    enum Registration: Sendable, Equatable {
+        /// This app alone gets it.
+        case exclusive
+        /// Another app registered it too: both get it, or the other alone if it holds it
+        /// exclusively.
+        case shared
+        case failed
+    }
+
     private var handlers: [UInt32: () -> Void] = [:]
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var eventHandler: EventHandlerRef?
     private var nextID: UInt32 = 1
     private static let signature: OSType = 0x5357_4348  // 'SWCH'
 
-    /// `false` when the combination is already taken by another app.
+    /// The Carbon handler holds this object unretained: it goes first.
+    isolated deinit {
+        unregisterAll()
+        if let eventHandler { RemoveEventHandler(eventHandler) }
+    }
+
+    /// Exclusively when no other app has the combination, alongside it otherwise. A plain
+    /// registration never fails for another app's sake: only the exclusive attempt tells.
     @discardableResult
-    func register(_ hotkey: Hotkey, handler: @escaping () -> Void) -> Bool {
+    func register(_ hotkey: Hotkey, handler: @escaping () -> Void) -> Registration {
         installHandlerIfNeeded()
+        if register(hotkey, options: OptionBits(kEventHotKeyExclusive), handler) {
+            return .exclusive
+        }
+        return register(hotkey, options: 0, handler) ? .shared : .failed
+    }
+
+    private func register(
+        _ hotkey: Hotkey, options: OptionBits, _ handler: @escaping () -> Void
+    ) -> Bool {
         let id = nextID
         nextID += 1
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
-            UInt32(hotkey.keyCode), UInt32(hotkey.modifiers.rawValue),
-            EventHotKeyID(signature: Self.signature, id: id), GetEventDispatcherTarget(), 0,
-            &ref)
+            UInt32(hotkey.keyCode), UInt32(truncatingIfNeeded: hotkey.modifiers.rawValue),
+            EventHotKeyID(signature: Self.signature, id: id), GetEventDispatcherTarget(),
+            options, &ref)
         guard status == noErr, let ref else { return false }
         handlers[id] = handler
         refs[id] = ref

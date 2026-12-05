@@ -19,6 +19,9 @@ final class SelectionPreview {
     private var screens: [Screen] = []
     /// The panels are on screen (transparent but for the preview).
     private var isPresented = false
+    /// A window's corner radius, which windows don't report: the shadow can only approximate
+    /// it, and the corners vary with the window's style (toolbar or not).
+    private static let windowCornerRadius: CGFloat = 16
 
     /// Draws `contents` (an IOSurface) over `frame`, a window frame in CoreGraphics
     /// coordinates.
@@ -42,8 +45,8 @@ final class SelectionPreview {
             screen.window.layer?.contents = contents
             // A window's own rounded corners are in the capture; the shadow follows them.
             screen.window.layer?.shadowPath = CGPath(
-                roundedRect: screen.window.bounds, cornerWidth: 16, cornerHeight: 16,
-                transform: nil)
+                roundedRect: screen.window.bounds, cornerWidth: Self.windowCornerRadius,
+                cornerHeight: Self.windowCornerRadius, transform: nil)
             screen.window.isHidden = false
         }
     }

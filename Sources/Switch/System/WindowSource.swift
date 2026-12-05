@@ -49,6 +49,13 @@ final class SystemWindowSource: WindowSourceProviding {
             .map(\.windowID)
     }
 
+    /// Every window of the regular apps, on screen or not: what still exists.
+    func existingWindowIDs() -> Set<WindowID> {
+        readRegularApps()
+        Self.read([.optionAll, .excludeDesktopElements], pids: regular, into: &entries)
+        return Set(entries.lazy.map(\.windowID))
+    }
+
     /// Every window of regular apps, z-ordered, with the hidden apps — for diagnostics.
     func diagnosticEntries() -> (entries: [CGWindowInfo], hiddenPIDs: Set<ProcessID>) {
         readOrdered()

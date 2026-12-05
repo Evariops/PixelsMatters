@@ -89,9 +89,11 @@ final class Lab: NSObject, NSWindowDelegate {
         controller.open()
     }
 
+    /// Called at every frame drawn: the table is only touched when a row changed.
     private func refreshInspector() {
         let session = controller.session
-        model.rows = session.windows.indices.map { index in
+        // One row per tile: none when the window is too small to lay any out.
+        let rows = session.layout.tiles.indices.map { index in
             let window = session.windows[index]
             let tile = session.layout.tiles[index].frame
             let thumbnail = controller.thumbnails.thumbnail(for: window.id)
@@ -117,6 +119,7 @@ final class Lab: NSObject, NSWindowDelegate {
                     + " (window \(Self.ratio(window.aspectRatio)))",
                 thumbnail: origin)
         }
+        if rows != model.rows { model.rows = rows }
     }
 
     private static func ratio(_ value: Float) -> String {
@@ -143,7 +146,7 @@ private final class LabHost: SwitcherHost {
 
 // MARK: - Inspector
 
-struct LabRow: Identifiable {
+struct LabRow: Identifiable, Equatable {
     let id: WindowID
     let position: Int
     let selected: Bool

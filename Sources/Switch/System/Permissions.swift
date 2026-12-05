@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-enum Permission: Hashable {
+enum Permission: String, Hashable {
     /// Window titles and thumbnails. Without it the switcher has nothing to show.
     case screenRecording
     /// Window-precise activation, focus tracking and the ⌘-Tab override.

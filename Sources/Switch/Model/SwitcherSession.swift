@@ -33,8 +33,12 @@ struct SwitcherSession: Sendable {
     /// host's timeout (`disarmQuitAll`), disarms it.
     private(set) var isQuitAllArmed = false
 
+    /// Points of trackpad travel per selection step. A mouse wheel counts in lines: one line,
+    /// one step.
+    static let scrollStep: Float = 40
+
     private var machine = HoldToCycleMachine()
-    private var scroll = ScrollAccumulator(stepDistance: 40)
+    private var scroll = ScrollAccumulator(stepDistance: scrollStep)
     private var viewport = Rect.zero
     private var config = LayoutConfig.default
 
@@ -76,7 +80,8 @@ struct SwitcherSession: Sendable {
 
     /// Shows `snapshot`, most-recently-focused first. The selection starts on the previous
     /// window (the one before the window in front), or on the last one for a reverse open.
-    /// Returns `false` when nothing qualifies — the host then closes instead of showing.
+    /// Returns `false` when nothing qualifies, or when the viewport has no room for the tiles —
+    /// the host then closes instead of showing.
     @discardableResult
     mutating func open(
         _ snapshot: WindowSnapshot, viewport: Rect, config: LayoutConfig = .default,
@@ -103,7 +108,7 @@ struct SwitcherSession: Sendable {
         } else {
             selection = 0
         }
-        return !windows.isEmpty
+        return !windows.isEmpty && layout.tiles.count == windows.count
     }
 
     mutating func close() {
@@ -131,8 +136,7 @@ struct SwitcherSession: Sendable {
         return !windows.isEmpty
     }
 
-    /// Folds a fresh enumeration in mid-session (e.g. after a close that an app vetoed),
-    /// keeping the selection on the same window.
+    /// Folds a fresh enumeration in mid-session, keeping the selection on the same window.
     mutating func reconcile(_ snapshot: WindowSnapshot) {
         guard isVisible else { return }
         let selected = selectedID

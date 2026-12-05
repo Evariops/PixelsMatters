@@ -10,26 +10,31 @@ import ApplicationServices
 /// created when the app is first activated; without Accessibility only app-level changes
 /// are seen.
 ///
-/// It also reports closed windows: apps may keep a closed window alive off screen. Every
-/// focused window is watched for destruction (Accessibility); and at each focus change, a
-/// window that left the screen, that no Space shows, whose app isn't hidden and no longer
-/// lists it, was closed — minimised windows stay listed. The Space check matters: the
-/// notifications of a Space switch come in no set order, and Accessibility lists only the
-/// current Space's windows.
+/// It also reports closed windows: apps may keep a closed window alive off screen. A focused
+/// window is watched for destruction (Accessibility) once its element is certainly its own;
+/// and at each focus change, a window that left the screen, that no Space shows, whose app
+/// isn't hidden and no longer lists it, was closed — minimised windows stay listed. The Space
+/// check matters: the notifications of a Space switch come in no set order, and
+/// Accessibility lists only the current Space's windows. Accessibility is asked off the main
+/// thread, where a hung app can't stall the switcher.
 @MainActor
 final class FocusTracker {
     private let source: SystemWindowSource
-    /// Focused windows, watched for destruction; activation reuses their elements.
+    /// Elements of the windows seen, some watched for destruction; activation reuses them.
     private let elements: WindowElements
     private let onFocus: (WindowID) -> Void
     private let onClosed: (WindowID) -> Void
     private var observers: [ProcessID: AXObserver] = [:]
     private var tokens: [any NSObjectProtocol] = []
+    /// The windows watched for destruction, with their app. Elements learnt from the screen
+    /// are kept but not watched, until their window is focused.
+    private var watched: [WindowID: ProcessID] = [:]
     /// The user windows on screen at the previous sample.
     private var onScreen: [WindowID: CGWindowInfo] = [:]
     /// The next sample's storage, swapped with `onScreen` once taken.
     private var sampled: [WindowID: CGWindowInfo] = [:]
     private var entries: [CGWindowInfo] = []
+
     init(
         source: SystemWindowSource, elements: WindowElements,
         onFocus: @escaping (WindowID) -> Void, onClosed: @escaping (WindowID) -> Void
@@ -40,17 +45,22 @@ final class FocusTracker {
         self.onClosed = onClosed
     }
 
+    /// The Accessibility callbacks hold this object unretained: they go first.
+    isolated deinit {
+        stop()
+    }
+
     func start() {
         guard tokens.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
         observe(NSWorkspace.didActivateApplicationNotification) { tracker, pid in
             tracker.observe(pid)
-            let focused = AXAccess.element(AXAccess.application(pid), kAXFocusedWindowAttribute)
-            tracker.focusMoved(in: pid, element: focused)
+            tracker.focusMoved(in: pid)
         }
         observe(NSWorkspace.didTerminateApplicationNotification) { tracker, pid in
             tracker.removeObserver(pid)
             tracker.elements.removeAll(pid: pid)
+            tracker.watched = tracker.watched.filter { $0.value != pid }
         }
         // Windows leave the screen without being closed: take a new baseline, infer nothing.
         for name in [
@@ -77,6 +87,7 @@ final class FocusTracker {
         tokens.removeAll()
         for pid in Array(observers.keys) { removeObserver(pid) }
         // Their destruction is no longer watched: a restart learns them again.
+        watched.removeAll()
         elements.removeAll()
         onScreen.removeAll()
     }
@@ -90,44 +101,79 @@ final class FocusTracker {
         Task.detached(priority: .utility) { elements.learn(windows) }
     }
 
+    /// Forgets the elements of windows that no longer exist: ids are recycled, and the table
+    /// would only grow.
+    private func forgetGoneWindows() {
+        let alive = source.existingWindowIDs()
+        // An empty listing more likely failed than found no window at all.
+        guard !alive.isEmpty else { return }
+        elements.retain(alive)
+        watched.dropKeys { !alive.contains($0) }
+    }
+
     fileprivate func windowFocusChanged(in pid: ProcessID, element: AXUIElement) {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-        focusMoved(in: pid, element: element)
+        focusMoved(in: pid, element: ElementBox(element))
     }
 
     fileprivate func elementDestroyed(_ element: AXUIElement) {
         guard let id = elements.remove(element) else { return }
+        watched[id] = nil
         onClosed(id)
     }
 
-    /// Read shortly after the event: the window server may still be reordering.
+    /// Read shortly after the event: the window server may still be reordering. `element` is
+    /// the focused window as the notification gave it; without one, it is read afterwards.
     private func focusMoved(
-        in pid: ProcessID?, element: AXUIElement? = nil, rebaseline: Bool = false
+        in pid: ProcessID?, element: ElementBox? = nil, rebaseline: Bool = false
     ) {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(50))
             guard let self else { return }
             let entries = self.sample(rebaseline: rebaseline)
-            if rebaseline { self.learnElements() }
+            if rebaseline {
+                self.forgetGoneWindows()
+                self.learnElements()
+            }
             let front = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
             guard let front,
-                let id = WindowList.frontWindow(of: front, in: entries, filter: self.source.filter)
+                let window = WindowList.frontEntry(of: front, in: entries, filter: self.source.filter)
             else { return }
-            self.onFocus(id)
-            if let element { self.watch(element, as: id, pid: front) }
+            self.onFocus(window.windowID)
+            self.pair(window, pid: front, element: element)
         }
     }
 
-    private func watch(_ element: AXUIElement, as id: WindowID, pid: ProcessID) {
-        guard let observer = observers[pid], !elements.contains(id) else { return }
-        let status = AXObserverAddNotification(
-            observer, element, kAXUIElementDestroyedNotification as CFString,
-            Unmanaged.passUnretained(self).toOpaque())
-        if status == .success { elements.insert(element, for: id, pid: pid) }
+    /// Keeps the focused window's element and watches it for destruction — once it is
+    /// certainly this window's (same title, same place): the focus may have moved on since the
+    /// notification, and a wrong pair would report the wrong window closed. Read off the main
+    /// thread.
+    private func pair(_ window: CGWindowInfo, pid: ProcessID, element: ElementBox?) {
+        guard observers[pid] != nil, watched[window.windowID] == nil else { return }
+        Task.detached(priority: .utility) { [weak self] in
+            guard
+                let focused = element?.element
+                    ?? AXAccess.element(AXAccess.application(pid), kAXFocusedWindowAttribute),
+                WindowMatching.index(
+                    title: window.title ?? "", frame: window.bounds,
+                    among: [AXAccess.candidate(focused)], strict: true) == 0
+            else { return }
+            await self?.watch(ElementBox(focused), as: window.windowID, pid: pid)
+        }
     }
 
-    /// Reads the on-screen windows, front to back, and reports those that left the screen
-    /// closed. Every focus change runs it, switcher closed: it reuses its storage.
+    private func watch(_ box: ElementBox, as id: WindowID, pid: ProcessID) {
+        guard let observer = observers[pid], watched[id] == nil else { return }
+        let status = AXObserverAddNotification(
+            observer, box.element, kAXUIElementDestroyedNotification as CFString,
+            Unmanaged.passUnretained(self).toOpaque())
+        guard status == .success || status == .notificationAlreadyRegistered else { return }
+        elements.insert(box.element, for: id, pid: pid)
+        watched[id] = pid
+    }
+
+    /// Reads the on-screen windows, front to back, and has those that left the screen checked
+    /// for closure. Every focus change runs it, switcher closed: it reuses its storage.
     @discardableResult
     func sample(rebaseline: Bool) -> [CGWindowInfo] {
         source.onScreenEntries(into: &entries)
@@ -138,18 +184,33 @@ final class FocusTracker {
         }
         defer { swap(&onScreen, &sampled) }
         guard !rebaseline, AXIsProcessTrusted() else { return entries }
+        var vanished: [CGWindowInfo] = []
         var onAllSpaces: Set<WindowID>?
         for (id, window) in onScreen where sampled[id] == nil {
             if onAllSpaces == nil { onAllSpaces = source.windowsOnAllSpaces() }
             if onAllSpaces?.contains(id) == true { continue }  // on the Space just left
-            let app = NSRunningApplication(processIdentifier: window.pid)
-            guard let app, !app.isHidden, !app.isTerminated,
-                !AXAccess.hasWindow(pid: window.pid, titled: window.title ?? "")
+            guard let app = NSRunningApplication(processIdentifier: window.pid), !app.isHidden,
+                !app.isTerminated
             else { continue }
-            onClosed(id)
+            vanished.append(window)
         }
+        if !vanished.isEmpty { reportClosed(among: vanished) }
         return entries
     }
+
+    /// Asks each app, off the main thread, whether the windows that left the screen are still
+    /// its; those it no longer lists were closed. An app that doesn't answer closes nothing.
+    private func reportClosed(among windows: [CGWindowInfo]) {
+        let elements = self.elements
+        Task.detached(priority: .utility) { [weak self] in
+            for window in windows
+            where AXAccess.isClosed(window, element: elements.element(for: window.windowID)) == true {
+                await self?.closed(window.windowID)
+            }
+        }
+    }
+
+    private func closed(_ id: WindowID) { onClosed(id) }
 
     private func observe(
         _ name: Notification.Name,
@@ -178,7 +239,7 @@ final class FocusTracker {
         else { return }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let status = AXObserverAddNotification(
-            observer, AXUIElementCreateApplication(pid),
+            observer, AXAccess.application(pid),
             kAXFocusedWindowChangedNotification as CFString, refcon)
         guard status == .success else { return }
         CFRunLoopAddSource(
@@ -200,7 +261,7 @@ private func focusCallback(
 ) {
     guard let refcon else { return }
     let tracker = Unmanaged<FocusTracker>.fromOpaque(refcon).takeUnretainedValue()
-    let box = MainThreadElement(element: element)
+    let box = ElementBox(element)
     if CFEqual(notification, kAXUIElementDestroyedNotification as CFString) {
         MainActor.assumeIsolated { tracker.elementDestroyed(box.element) }
         return
@@ -208,9 +269,4 @@ private func focusCallback(
     var pid: pid_t = 0
     guard AXUIElementGetPid(element, &pid) == .success else { return }
     MainActor.assumeIsolated { tracker.windowFocusChanged(in: pid, element: box.element) }
-}
-
-/// An element received on the main run loop and used there only.
-private struct MainThreadElement: @unchecked Sendable {
-    let element: AXUIElement
 }

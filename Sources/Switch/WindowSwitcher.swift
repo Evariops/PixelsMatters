@@ -22,7 +22,8 @@ package final class WindowSwitcher {
             applyInputs()
         }
     }
-    /// Opt-in: ⌘-Tab opens the switcher instead of the app switcher. Needs Accessibility.
+    /// Opt-in: ⌘-Tab opens the switcher instead of the app switcher. Needs Accessibility, and
+    /// Screen Recording: without it ⌘-Tab stays the system's.
     var replacesCommandTab: Bool {
         didSet {
             defaults.set(replacesCommandTab, forKey: Keys.replacesCommandTab)
@@ -47,8 +48,8 @@ package final class WindowSwitcher {
     var isRecordingTrigger = false {
         didSet { applyInputs() }
     }
-    /// Another app holds the trigger.
-    private(set) var triggerUnavailable = false
+    /// Another app registered the trigger too: it may get the key instead, or both react.
+    private(set) var triggerShared = false
     private(set) var permissions = SystemPermissions().currentState()
 
     /// On, but without Screen Recording the switcher has nothing to show.
@@ -67,6 +68,8 @@ package final class WindowSwitcher {
     @ObservationIgnored private var controller: SwitcherController?
     @ObservationIgnored private var focusTracker: FocusTracker?
     @ObservationIgnored private var registeredTrigger: Hotkey?
+    /// The activation still settling: the next one, or an open, cancels it.
+    @ObservationIgnored private var activationTask: Task<ActivationOutcome, Never>?
     /// Permissions asked for in this process: macOS prompts once, System Settings comes next.
     @ObservationIgnored private var requested: Set<Permission> = []
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
@@ -81,7 +84,8 @@ package final class WindowSwitcher {
         if let keyCode = defaults.object(forKey: Keys.triggerKeyCode) as? Int,
             let modifiers = defaults.object(forKey: Keys.triggerModifiers) as? Int,
             case let stored = Hotkey(
-                keyCode: UInt16(clamping: keyCode), modifiers: KeyModifiers(rawValue: modifiers)),
+                keyCode: UInt16(clamping: keyCode),
+                modifiers: KeyModifiers(rawValue: modifiers).intersection(.all)),
             stored.isValidTrigger
         {
             trigger = stored
@@ -101,13 +105,24 @@ package final class WindowSwitcher {
 
     // MARK: Permissions
 
-    /// Grants happen in System Settings: read again when the user may be back from there.
+    /// Grants happen in System Settings: read again when the user may be back from there (the
+    /// menu or the settings shown). A trigger shared with another app is tried for alone
+    /// again: the other may have let go of it since.
     package func refreshPermissions() {
+        let retry = triggerShared
+        if retry { registeredTrigger = nil }
+        if !updatePermissions(), retry { applyInputs() }
+    }
+
+    /// `true` when they changed, and the inputs were applied again.
+    @discardableResult
+    private func updatePermissions() -> Bool {
         let current = SystemPermissions().currentState()
-        guard current != permissions else { return }
+        guard current != permissions else { return false }
         permissions = current
         // Accessibility just given: the ⌘-Tab override can start.
         applyInputs()
+        return true
     }
 
     /// The system prompt the first time, System Settings afterwards.
@@ -117,7 +132,16 @@ package final class WindowSwitcher {
             system.openSettings(for: permission)
         } else {
             requested.insert(permission)
+            // Prompts only if macOS never asked this app (a new signature is a new app).
             system.request(permission)
+            // Asked in an earlier launch: macOS won't prompt again, System Settings is the way.
+            var asked = defaults.stringArray(forKey: Keys.askedPermissions) ?? []
+            if asked.contains(permission.rawValue) {
+                system.openSettings(for: permission)
+            } else {
+                asked.append(permission.rawValue)
+                defaults.set(asked, forKey: Keys.askedPermissions)
+            }
         }
         refreshPermissions()
     }
@@ -131,6 +155,7 @@ package final class WindowSwitcher {
         if isEnabled {
             if controller == nil { controller = makeController() }
             if let controller, let focusTracker {
+                controller.prewarms = true
                 // A fresh history after a pause: the on-screen order is the best guess.
                 controller.seedFocus(frontToBack: source.onScreenFrontToBack())
                 focusTracker.start()
@@ -139,6 +164,8 @@ package final class WindowSwitcher {
                 }
             }
         } else {
+            activationTask?.cancel()
+            controller?.prewarms = false
             if controller?.session.isVisible == true { controller?.close() }
             focusTracker?.stop()
         }
@@ -184,35 +211,51 @@ package final class WindowSwitcher {
         let wanted = running ? trigger : nil
         if wanted != registeredTrigger {
             hotkeys.unregisterAll()
-            registeredTrigger = wanted
-            if let wanted { registerTrigger(wanted) }
+            registeredTrigger = nil
+            triggerShared = false
+            diagnostics.hotkeyRegistration = "none"
+            // Left unset on failure: the next call tries again.
+            if let wanted, registerTrigger(wanted) { registeredTrigger = wanted }
         }
-        if running, replacesCommandTab {
+        // Without Screen Recording the switcher can't open: ⌘-Tab stays the system's rather
+        // than showing the settings at every press. Without Accessibility the tap can't run,
+        // and one that outlived the permission is taken down.
+        if running, replacesCommandTab, permissions.accessibility, permissions.screenRecording {
             let started = commandTab.start { [weak self] reverse in
                 self?.controller?.trigger(with: .command, reverse: reverse)
             }
-            if !started { Log.input.error("⌘-Tab override needs Accessibility") }
+            if !started { Log.input.error("The ⌘-Tab override could not start") }
         } else {
             commandTab.stop()
         }
     }
 
     /// The trigger and its ⇧ variant (reverse). Both open with the trigger's own modifiers,
-    /// so releasing them commits.
-    private func registerTrigger(_ hotkey: Hotkey) {
-        let registered = hotkeys.register(hotkey) { [weak self] in
+    /// so releasing them commits. `false` when the trigger can't be registered at all.
+    private func registerTrigger(_ hotkey: Hotkey) -> Bool {
+        let forward = hotkeys.register(hotkey) { [weak self] in
             self?.controller?.trigger(with: hotkey.modifiers)
         }
-        if registered {
+        guard forward != .failed else {
+            Log.input.error("The trigger could not be registered")
+            diagnostics.hotkeyRegistration = "failed"
+            return false
+        }
+        // A trigger with ⇧ has no variant: it would be itself.
+        if !hotkey.modifiers.contains(.shift) {
             let reverse = Hotkey(keyCode: hotkey.keyCode, modifiers: hotkey.modifiers.union(.shift))
-            hotkeys.register(reverse) { [weak self] in
+            let registration = hotkeys.register(reverse) { [weak self] in
                 self?.controller?.trigger(with: hotkey.modifiers, reverse: true)
             }
-        } else {
-            Log.input.error("The trigger is taken by another app")
+            if registration != .exclusive {
+                Log.input.notice(
+                    "Reverse trigger: \(String(describing: registration), privacy: .public)")
+            }
         }
-        diagnostics.hotkeyRegistered = registered
-        triggerUnavailable = !registered
+        triggerShared = forward == .shared
+        if triggerShared { Log.input.notice("Another app registered the trigger too") }
+        diagnostics.hotkeyRegistration = triggerShared ? "shared with another app" : "exclusive"
+        return true
     }
 
     // MARK: System events
@@ -244,8 +287,8 @@ package final class WindowSwitcher {
         pressure.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let controller = self?.controller else { return }
-                Log.lifecycle.notice("Memory pressure: dropping thumbnails")
-                controller.thumbnails.retain(Set(controller.session.windows.map(\.id)))
+                Log.lifecycle.notice("Memory pressure: keeping only what is on screen")
+                controller.trimMemory()
             }
         }
         pressure.resume()
@@ -260,7 +303,10 @@ package final class WindowSwitcher {
     // MARK: Actions
 
     private func canOpen() -> Bool {
-        refreshPermissions()
+        // An open supersedes the activation still settling: it would take the focus back.
+        activationTask?.cancel()
+        // Not `refreshPermissions`: no re-registering the trigger while it is held.
+        updatePermissions()
         guard permissions.screenRecording else {
             Log.lifecycle.notice("Switcher needs Screen Recording; showing its settings")
             onNeedsSetup()
@@ -270,13 +316,16 @@ package final class WindowSwitcher {
     }
 
     private func activate(_ window: WindowDescriptor) {
+        activationTask?.cancel()
         let activation = self.activation
+        let task = Task.detached(priority: .userInitiated) { await activation.activate(window) }
+        activationTask = task
         Task {
-            let outcome =
-                await Task.detached(priority: .userInitiated) {
-                    await activation.activate(window)
-                }
-                .value
+            let outcome = await task.value
+            guard outcome != .cancelled else {
+                Log.activation.debug("Activation superseded")
+                return
+            }
             diagnostics.lastActivation = String(describing: outcome)
             Log.activation.info("Activation: \(String(describing: outcome), privacy: .public)")
             switch outcome {
@@ -285,6 +334,8 @@ package final class WindowSwitcher {
             case .failed:
                 diagnostics.activationFailures += 1
                 Log.activation.error("Activation failed")
+            case .cancelled:
+                break
             }
         }
     }
@@ -350,5 +401,6 @@ package final class WindowSwitcher {
         static let replacesCommandTab = "switch.replacesCommandTab"
         static let previewsSelection = "switch.previewsSelection"
         static let blursBackground = "switch.blursBackground"
+        static let askedPermissions = "switch.askedPermissions"
     }
 }

@@ -11,6 +11,9 @@ struct KeyModifiers: OptionSet, Hashable, Sendable {
 
     /// A global shortcut needs one of these: Shift alone would swallow plain typing.
     static let chord: KeyModifiers = [.command, .option, .control]
+
+    /// Every flag a shortcut can hold: anything else read back from the preferences is noise.
+    static let all: KeyModifiers = [.command, .shift, .option, .control]
 }
 
 /// A global shortcut: a virtual key code plus required modifiers.

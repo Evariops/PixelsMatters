@@ -15,10 +15,14 @@ protocol SwitcherHost: AnyObject {
     var isPersistent: Bool { get }
     /// The switcher covers the screen: the selected window can be previewed where it is.
     var previewsWindows: Bool { get }
+    /// Pixels per point where the next open will show, when the host knows better than the
+    /// view's window; `nil` to ask the window.
+    func targetScale() -> CGFloat?
 }
 
 extension SwitcherHost {
     var previewsWindows: Bool { false }
+    func targetScale() -> CGFloat? { nil }
 }
 
 /// The production host: a borderless, transparent, non-activating panel above everything,
@@ -54,18 +58,19 @@ final class OverlayHost: SwitcherHost {
     var isPersistent: Bool { false }
     var previewsWindows: Bool { true }
 
-    func targetSize() -> CGSize { targetFrame().size }
+    func targetSize() -> CGSize { targetScreen()?.frame.size ?? .zero }
+
+    func targetScale() -> CGFloat? { targetScreen()?.backingScaleFactor }
 
     func prepare() -> CGSize {
-        let frame = targetFrame()
+        let frame = targetScreen()?.frame ?? .zero
         panel.setFrame(frame, display: false)
         return frame.size
     }
 
-    private func targetFrame() -> CGRect {
+    private func targetScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        return screen?.frame ?? .zero
+        return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
     }
 
     func present() {

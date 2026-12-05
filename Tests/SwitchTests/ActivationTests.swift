@@ -6,7 +6,8 @@ import Testing
 /// Records the steps in order; focus "takes" after a chosen number of checks.
 private final class FakeBackend: WindowActivating, @unchecked Sendable {
     enum Step: Equatable {
-        case unhide, resolve, recall, unminimize, raise, activate, dock, check, close
+        case unhide, resolve, resolveStrict, recall, unminimize, raise, activate, dock, check,
+            close
     }
 
     private let lock = NSLock()
@@ -25,12 +26,15 @@ private final class FakeBackend: WindowActivating, @unchecked Sendable {
     let raises: Bool
     /// The app keeps the window when asked to close it (unsaved changes).
     let vetoesClose: Bool
+    /// The app answers whether the window is still open (a hung one doesn't).
+    let answers: Bool
     private var closed = false
 
     init(
         resolves: Bool = true, resolvesAfter: Int = 0, windowsHere: Bool = false,
         recalls: Bool = false, minimized: Bool = false, focusedAfterChecks: Int = 0,
-        appActivates: Bool = true, raises: Bool = true, vetoesClose: Bool = false
+        appActivates: Bool = true, raises: Bool = true, vetoesClose: Bool = false,
+        answers: Bool = true
     ) {
         self.resolves = resolves
         self.resolvesAfter = resolvesAfter
@@ -41,14 +45,15 @@ private final class FakeBackend: WindowActivating, @unchecked Sendable {
         self.appActivates = appActivates
         self.raises = raises
         self.vetoesClose = vetoesClose
+        self.answers = answers
     }
 
     var steps: [Step] { lock.withLock { recorded } }
     private func record(_ step: Step) { lock.withLock { recorded.append(step) } }
 
     func unhideApp(_ pid: ProcessID) { record(.unhide) }
-    func resolve(_ window: WindowDescriptor) -> Int? {
-        record(.resolve)
+    func resolve(_ window: WindowDescriptor, strict: Bool) -> Int? {
+        record(strict ? .resolveStrict : .resolve)
         let call = lock.withLock {
             resolveCalls += 1
             return resolveCalls
@@ -86,7 +91,18 @@ private final class FakeBackend: WindowActivating, @unchecked Sendable {
         lock.withLock { closed = !vetoesClose }
         return true
     }
-    func isOpen(_ target: Int, pid: ProcessID) -> Bool { lock.withLock { !closed } }
+    func isOpen(_ target: Int, pid: ProcessID) -> Bool? {
+        answers ? lock.withLock { !closed } : nil
+    }
+}
+
+/// Runs `body` in a task cancelled before it starts.
+private func cancelled<T: Sendable>(_ body: @escaping @Sendable () async -> T) async -> T {
+    await Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return await body()
+    }
+    .value
 }
 
 @Suite("Activation")
@@ -128,7 +144,7 @@ struct ActivationTests {
         #expect(await service(broken).activate(window(1)) == .failed)
     }
 
-    @Test("an unresolvable window (another Space) falls back to its app")
+    @Test("a window that can't be told from its app's others falls back to its app")
     func unresolvable() async {
         let backend = FakeBackend(resolves: false)
         #expect(await service(backend).activate(window(1)) == .bestEffort)
@@ -137,44 +153,78 @@ struct ActivationTests {
         #expect(await service(dead).activate(window(1)) == .failed)
     }
 
-    @Test("a window on another Space focused before: its kept element is raised, which moves there")
+    @Test(
+        "a window on another Space focused before: its kept element is raised, never one listed here"
+    )
     func otherSpace() async {
-        let backend = FakeBackend(resolves: false, windowsHere: true, recalls: true)
+        let backend = FakeBackend(windowsHere: true, recalls: true)
         let away = window(1, onScreen: false, otherSpace: true)
         #expect(await service(backend).activate(away) == .activated)
-        #expect(backend.steps == [.unhide, .resolve, .recall, .raise, .activate, .check])
+        #expect(backend.steps == [.unhide, .recall, .raise, .activate, .check])
     }
 
     @Test(
         "a window on another Space never focused: its app, with no window here, goes as the Dock does"
     )
     func otherSpaceThroughDock() async {
-        let backend = FakeBackend(resolvesAfter: 3)
+        let backend = FakeBackend(resolvesAfter: 2)
         let away = window(1, onScreen: false, otherSpace: true)
         #expect(await service(backend).activate(away) == .activated)
         #expect(
             backend.steps == [
-                .unhide, .resolve, .recall, .dock, .resolve, .resolve, .resolve, .raise, .activate,
-                .check,
+                .unhide, .recall, .dock, .resolveStrict, .resolveStrict, .resolveStrict, .raise,
+                .activate, .check,
             ])
     }
 
-    @Test("another Space out of reach: the app alone is activated")
+    @Test("another Space out of reach: the app alone is activated, no window guessed")
     func otherSpaceFallback() async {
         let away = window(1, onScreen: false, otherSpace: true)
-        let here = FakeBackend(resolves: false, windowsHere: true)
+        // The app has windows here: Accessibility lists them, but none can be this one.
+        let here = FakeBackend(windowsHere: true)
         #expect(await service(here).activate(away) == .bestEffort)
-        #expect(here.steps == [.unhide, .resolve, .recall, .activate])
+        #expect(here.steps == [.unhide, .recall, .activate])
         let stuck = FakeBackend(resolves: false)
         #expect(await service(stuck).activate(away) == .bestEffort)
-        #expect(stuck.steps.filter { $0 == .resolve }.count == 1 + 40)
+        #expect(stuck.steps.filter { $0 == .resolveStrict }.count == 40)
+        #expect(!stuck.steps.contains(.resolve))
         #expect(stuck.steps.last == .activate)
+    }
+
+    @Test("a superseded activation stops polling, and activates nothing more")
+    func cancellation() async {
+        let polling = FakeBackend(focusedAfterChecks: .max)
+        let service = self.service(polling, attempts: 10)
+        #expect(await cancelled { await service.activate(window(1)) } == .cancelled)
+        #expect(polling.steps.isEmpty)
+
+        let stuck = FakeBackend(resolves: false)
+        let reaching = self.service(stuck)
+        let away = window(1, onScreen: false, otherSpace: true)
+        #expect(await cancelled { await reaching.activate(away) } == .cancelled)
+        #expect(!stuck.steps.contains(.dock) && !stuck.steps.contains(.activate))
     }
 
     @Test("close reports the window gone, kept by its app, or unresolvable")
     func close() async {
-        #expect(await service(FakeBackend()).close(window(1)))
+        let backend = FakeBackend()
+        #expect(await service(backend).close(window(1)))
+        #expect(backend.steps == [.resolveStrict, .close])
         #expect(await !service(FakeBackend(vetoesClose: true)).close(window(1)))
         #expect(await !service(FakeBackend(resolves: false)).close(window(1)))
+    }
+
+    @Test("an app that doesn't answer has closed nothing")
+    func closeWithoutAnswer() async {
+        #expect(await !service(FakeBackend(answers: false)).close(window(1)))
+    }
+
+    @Test("a window on another Space isn't closed: what matches it here is another")
+    func closeOnOtherSpace() async {
+        // A twin here — same title, same place — would resolve.
+        let backend = FakeBackend()
+        let away = window(1, onScreen: false, otherSpace: true)
+        #expect(await !service(backend).close(away))
+        #expect(backend.steps.isEmpty)
     }
 }
