@@ -1,0 +1,11 @@
+# Keeps the actions pinned by SHA in .github/workflows up to date. Swift packages: none.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # "ci(deps): bump …", filed under Dependencies by release-drafter.
+    commit-message:
+      prefix: ci
+      include: scope
