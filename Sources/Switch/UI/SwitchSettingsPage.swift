@@ -45,9 +45,15 @@ package struct SwitchSettingsPage: View {
                 ) { switcher.request(.accessibility) }
             }
             VStack(alignment: .leading, spacing: 8) {
-                Button(copied ? "Copied" : "Copy Diagnostics", action: copyDiagnostics)
-                    .buttonStyle(.flat)
-                    .help("Permissions, shortcut, and why each window is shown or not. No window title.")
+                HStack(spacing: 8) {
+                    Button(copied ? "Copied" : "Copy Diagnostics", action: copyDiagnostics)
+                        .buttonStyle(.flat)
+                        .help("Permissions, shortcut, and why each window is shown or not. No window title.")
+                    #if DEBUG
+                    Button("Open Lab") { switcher.showLab() }
+                        .buttonStyle(.flat)
+                    #endif
+                }
                 Text("Nothing leaves your Mac. Windows are captured only while the switcher is open.")
                     .font(.sans(11.5))
                     .foregroundStyle(Palette.muted)

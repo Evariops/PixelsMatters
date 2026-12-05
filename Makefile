@@ -14,7 +14,7 @@ SIGN := $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(
 VERSION := $(or $(patsubst v%,%,$(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)),0.0.0)
 BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
 
-.PHONY: app run install test dump clean identity
+.PHONY: app run install test test-allocations dump lab bench clean identity
 
 app:
 	swift build -c release
@@ -42,9 +42,22 @@ install: app
 test:
 	swift test -Xswiftc -warnings-as-errors
 
+# The switcher's hot paths allocate nothing; the counts hold for optimized code only.
+test-allocations:
+	swift test -c release --scratch-path .build/allocations -Xswiftc -DBENCH -Xswiftc -enable-testing \
+		-Xswiftc -warnings-as-errors --filter AllocationTests
+
 # What the app sees for each display (read-only).
 dump:
 	swift run PixelsMatters --dump
+
+# The switcher in an ordinary window, with synthetic windows and an inspector (debug build).
+lab:
+	swift run PixelsMatters --lab
+
+# The switcher's hot paths timed, and their allocations counted, on this Mac's windows. FILTER=capture for one.
+bench:
+	swift run -c release --scratch-path .build/bench -Xswiftc -DBENCH PixelsMatters --bench $(FILTER)
 
 clean:
 	rm -rf .build build

@@ -71,6 +71,9 @@ package final class WindowSwitcher {
     @ObservationIgnored private var requested: Set<Permission> = []
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var memoryPressure: (any DispatchSourceMemoryPressure)?
+    #if DEBUG
+    @ObservationIgnored private var lab: Lab?
+    #endif
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -302,6 +305,16 @@ package final class WindowSwitcher {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(report, forType: .string)
     }
+
+    #if DEBUG
+    /// The switcher in an ordinary window, with synthetic windows and an inspector (`make lab`).
+    package func showLab() {
+        if lab == nil, let device = MTLCreateSystemDefaultDevice() {
+            lab = try? Lab(device: device, systemSource: source)
+        }
+        lab?.show()
+    }
+    #endif
 
     private static var version: String {
         let info = Bundle.main.infoDictionary

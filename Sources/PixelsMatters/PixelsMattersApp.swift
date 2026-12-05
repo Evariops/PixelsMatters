@@ -14,8 +14,21 @@ struct PixelsMattersApp: App {
             Diagnostics.dump()
             exit(0)
         }
+        #if BENCH
+        if CommandLine.arguments.contains("--bench") {
+            Bench.run()
+            exit(0)
+        }
+        #endif
         _monitors = State(initialValue: DisplayManager())
-        _switcher = State(initialValue: WindowSwitcher())
+        let switcher = WindowSwitcher()
+        _switcher = State(initialValue: switcher)
+        #if DEBUG
+        if CommandLine.arguments.contains("--lab") {
+            // Once the app has launched: the lab is a window.
+            DispatchQueue.main.async { switcher.showLab() }
+        }
+        #endif
     }
 
     var body: some Scene {
