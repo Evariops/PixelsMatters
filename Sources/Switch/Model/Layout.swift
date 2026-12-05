@@ -14,16 +14,21 @@ struct LayoutConfig: Equatable, Sendable {
     var aspectRange: ClosedRange<Float>
     /// Margin between the tile block and the edge of the card drawn behind it.
     var panelPadding: Float
+    /// Room added at the bottom of the card for its footer, the "Quit All" button in its
+    /// bottom-right corner; 0 for no footer.
+    var footerHeight: Float
 
     init(
         minimumInset: Float = 48, spacing: Float = 16, maxThumbnailHeight: Float = 240,
-        aspectRange: ClosedRange<Float> = 0.5...2.4, panelPadding: Float = 24
+        aspectRange: ClosedRange<Float> = 0.5...2.4, panelPadding: Float = 24,
+        footerHeight: Float = 0
     ) {
         self.minimumInset = minimumInset
         self.spacing = spacing
         self.maxThumbnailHeight = maxThumbnailHeight
         self.aspectRange = aspectRange
         self.panelPadding = panelPadding
+        self.footerHeight = footerHeight
     }
 
     static let `default` = LayoutConfig()
@@ -115,6 +120,7 @@ struct Layout: Equatable, Sendable {
     enum Hit: Equatable, Sendable {
         case closeButton(Int)
         case tile(Int)
+        case quitAllButton
         /// Inside the card, between tiles.
         case panel
     }
@@ -124,13 +130,20 @@ struct Layout: Equatable, Sendable {
     var rows: [Range<Int>]
     /// The card drawn behind the tiles, or `nil` when there are none.
     var panel: Rect?
+    /// The footer's round "Quit All" button, in the card's bottom-right corner; `nil` without
+    /// a footer.
+    var quitAllButton: Rect?
 
     static let empty = Layout(tiles: [], rows: [], panel: nil)
 
-    init(tiles: [Tile], rows: [Range<Int>], panel: Rect?) {
+    /// The "Quit All" button's diameter, in points.
+    static let quitAllSide: Float = 28
+
+    init(tiles: [Tile], rows: [Range<Int>], panel: Rect?, quitAllButton: Rect? = nil) {
         self.tiles = tiles
         self.rows = rows
         self.panel = panel
+        self.quitAllButton = quitAllButton
     }
 
     init(aspectRatios: [Float], viewport: Rect, config: LayoutConfig = .default) {
@@ -146,7 +159,9 @@ struct Layout: Equatable, Sendable {
     ) {
         clear()
         let inset = max(config.minimumInset, min(viewport.width, viewport.height) * 0.06)
-        let area = viewport.insetBy(dx: inset, dy: inset)
+        var area = viewport.insetBy(dx: inset, dy: inset)
+        // The footer goes under the tiles: the block is laid out above it.
+        area.size.y -= config.footerHeight
         guard count > 0, !area.isEmpty else { return }
         let range = config.aspectRange
         func ratio(_ index: Int) -> Float {
@@ -173,7 +188,16 @@ struct Layout: Equatable, Sendable {
         Self.pack(count, ratio, height: height, room: room) { rows.append($0) }
         place(count, ratio, height: height, in: area, spacing: spacing)
         let block = tiles.dropFirst().reduce(tiles[0].bounds) { $0.union($1.bounds) }
-        panel = block.insetBy(dx: -config.panelPadding, dy: -config.panelPadding)
+        let card = block.insetBy(dx: -config.panelPadding, dy: -config.panelPadding)
+        let footer = config.footerHeight
+        panel = Rect(origin: card.origin, size: card.size + SIMD2(0, footer))
+        guard footer > 0, let panel else { return }
+        // Concentric with the card's rounded corner, whose radius is the padding: an even
+        // margin all around it.
+        let center = SIMD2(panel.maxX, panel.maxY) - config.panelPadding
+        quitAllButton = Rect(
+            origin: center - Self.quitAllSide / 2,
+            size: SIMD2(repeating: Self.quitAllSide))
     }
 
     /// No tiles and no card, keeping the storage for the next layout.
@@ -181,6 +205,7 @@ struct Layout: Equatable, Sendable {
         tiles.removeAll(keepingCapacity: true)
         rows.removeAll(keepingCapacity: true)
         panel = nil
+        quitAllButton = nil
     }
 
     /// Appends the tiles of `rows`, each row centered, and the block of rows, in `area`.
@@ -218,12 +243,13 @@ struct Layout: Equatable, Sendable {
     /// What `point` lands on. The close button wins over its own tile.
     /// `front` (the enlarged, selected tile) is tested first: it overlaps its neighbours.
     func hitTest(_ point: SIMD2<Float>, front: Int? = nil) -> Hit? {
-        Self.hitTest(point, tiles: tiles, panel: panel, front: front)
+        Self.hitTest(point, tiles: tiles, panel: panel, button: quitAllButton, front: front)
     }
 
-    /// `hitTest` over `tiles` as drawn (the selected one enlarged), with this layout's card.
+    /// `hitTest` over `tiles` as drawn (the selected one enlarged), with this layout's card
+    /// and footer button.
     static func hitTest(
-        _ point: SIMD2<Float>, tiles: [Tile], panel: Rect?, front: Int?
+        _ point: SIMD2<Float>, tiles: [Tile], panel: Rect?, button: Rect?, front: Int?
     ) -> Hit? {
         if let front, tiles.indices.contains(front), let hit = hit(point, tiles[front], front) {
             return hit
@@ -231,6 +257,7 @@ struct Layout: Equatable, Sendable {
         for index in tiles.indices where index != front {
             if let hit = hit(point, tiles[index], index) { return hit }
         }
+        if button?.contains(point) == true { return .quitAllButton }
         return panel?.contains(point) == true ? .panel : nil
     }
 

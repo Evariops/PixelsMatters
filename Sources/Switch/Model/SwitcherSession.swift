@@ -15,6 +15,8 @@ struct SwitcherSession: Sendable {
         case close
         /// Close this window (its own close button), keeping the switcher open.
         case closeWindow(WindowID)
+        /// Quit every app shown, then close: the armed "Quit All" button was clicked again.
+        case quitAll
     }
 
     private(set) var isVisible = false
@@ -27,6 +29,9 @@ struct SwitcherSession: Sendable {
     private(set) var focus = FocusHistory()
     /// Bumped at every open, so asynchronous work can tell its session was superseded.
     private(set) var openCount = 0
+    /// The "Quit All" button was clicked once: a second click quits. Any other input, or the
+    /// host's timeout (`disarmQuitAll`), disarms it.
+    private(set) var isQuitAllArmed = false
 
     private var machine = HoldToCycleMachine()
     private var scroll = ScrollAccumulator(stepDistance: 40)
@@ -78,6 +83,7 @@ struct SwitcherSession: Sendable {
         reverse: Bool = false
     ) -> Bool {
         if !machine.isOpen { machine.forceOpen() }
+        isQuitAllArmed = false
         if let front = snapshot.front { focus.note(front) }
         // An empty set means the enumeration failed: keep the history rather than wipe it.
         if !snapshot.allIDs.isEmpty { focus.prune(keeping: snapshot.allIDs) }
@@ -102,6 +108,7 @@ struct SwitcherSession: Sendable {
 
     mutating func close() {
         machine.reset()
+        isQuitAllArmed = false
         isVisible = false
         // Emptied, not released: the next open refills the same storage.
         windows.removeAll(keepingCapacity: true)
@@ -139,12 +146,16 @@ struct SwitcherSession: Sendable {
     /// The trigger fired while `modifiers` were held (the configured hotkey, or `⌘` for the
     /// ⌘-Tab override). Opens when closed, cycles when open.
     mutating func trigger(with modifiers: KeyModifiers, reverse: Bool = false) -> Effect {
-        apply(machine.trigger(with: modifiers, reverse: reverse))
+        isQuitAllArmed = false
+        return apply(machine.trigger(with: modifiers, reverse: reverse))
     }
 
     mutating func navigation(_ key: NavigationKey) -> Effect {
-        apply(machine.navigation(key))
+        isQuitAllArmed = false
+        return apply(machine.navigation(key))
     }
+
+    mutating func disarmQuitAll() { isQuitAllArmed = false }
 
     mutating func modifiersChanged(_ current: KeyModifiers) -> Effect {
         apply(machine.modifiersChanged(current))
@@ -153,16 +164,26 @@ struct SwitcherSession: Sendable {
     mutating func scrollBy(_ delta: Float) -> Effect {
         guard isVisible else { return .none }
         let steps = scroll.feed(delta)
-        if steps != 0 { cycle(by: steps) }
+        if steps != 0 {
+            isQuitAllArmed = false
+            cycle(by: steps)
+        }
         return .none
     }
 
     /// A click in layout space: a close button closes that window, a tile (thumbnail or its
-    /// header) activates it, the card between tiles does nothing, outside dismisses.
-    /// `displayed` is the geometry as drawn (the selected tile enlarged), when it differs.
+    /// header) activates it, "Quit All" arms then quits, the card between tiles does nothing,
+    /// outside dismisses. `displayed` is the geometry as drawn (the selected tile enlarged),
+    /// when it differs.
     mutating func click(at point: SIMD2<Float>, displayed: [Tile]? = nil) -> Effect {
         guard isVisible else { return .none }
+        let armed = isQuitAllArmed
+        isQuitAllArmed = false
         switch hit(point, displayed) {
+        case .quitAllButton:
+            if armed { return .quitAll }
+            isQuitAllArmed = true
+            return .none
         case .closeButton(let index): return .closeWindow(windows[index].id)
         case .tile(let index):
             selection = index
@@ -178,14 +199,15 @@ struct SwitcherSession: Sendable {
         guard isVisible else { return }
         switch hit(point, displayed) {
         case .tile(let index), .closeButton(let index): selection = index
-        case .panel, nil: break
+        case .quitAllButton, .panel, nil: break
         }
     }
 
     private func hit(_ point: SIMD2<Float>, _ displayed: [Tile]?) -> Layout.Hit? {
         let tiles = displayed.flatMap { $0.count == layout.tiles.count ? $0 : nil }
         return Layout.hitTest(
-            point, tiles: tiles ?? layout.tiles, panel: layout.panel, front: selection)
+            point, tiles: tiles ?? layout.tiles, panel: layout.panel,
+            button: layout.quitAllButton, front: selection)
     }
 
     // MARK: Private

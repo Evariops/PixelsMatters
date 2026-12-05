@@ -34,6 +34,9 @@ final class Lab: NSObject, NSWindowDelegate {
         super.init()
 
         controller.onActivate = { model.log("Activate #\($0.id) — \($0.label)") }
+        controller.onQuitAll = { windows in
+            model.log("Quit All — \(Set(windows.map(\.pid)).count) apps, \(windows.count) windows")
+        }
         controller.onCloseWindow = { window in
             model.log("Close #\(window.id) — \(window.label)")
             guard model.useFake else { return false }  // never close real windows from here

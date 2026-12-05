@@ -12,7 +12,8 @@ final class SwitcherController {
     var host: (any SwitcherHost)?
     let thumbnails: any ThumbnailProviding
 
-    var layoutConfig = LayoutConfig.default
+    /// With a footer for the "Quit All" button.
+    var layoutConfig = LayoutConfig(footerHeight: 26)
     var debugOverlay = false {
         didSet { needsRender = true }
     }
@@ -25,6 +26,8 @@ final class SwitcherController {
     var onActivate: (WindowDescriptor) -> Void = { _ in }
     /// Close this window; `true` once it is gone, `false` if its app kept it.
     var onCloseWindow: (WindowDescriptor) async -> Bool = { _ in false }
+    /// "Quit All" was confirmed: quit the apps of these windows (the switcher closed).
+    var onQuitAll: ([WindowDescriptor]) -> Void = { _ in }
     /// Something visible changed (lab inspector).
     var onChange: () -> Void = {}
 
@@ -33,6 +36,7 @@ final class SwitcherController {
     private let source: any WindowSourceProviding
     private let icons: IconTextures
     private let labels: LabelTextures
+    private let captions: CaptionTextures
     private var fade: Float = 1
     /// How lifted each tile looks; the selection glides to 1.
     private var emphasis = Emphasis()
@@ -42,6 +46,10 @@ final class SwitcherController {
     private var hoveredClose: WindowID?
     /// The selection ring's colour, read at each open.
     private var accent = SIMD3<Float>(1, 1, 1)
+    private var quitAllHovered = false
+    /// How long "Quit All" has been armed: it disarms after `quitAllTimeout`.
+    private var quitAllArmedFor: Double = 0
+    private static let quitAllTimeout: Double = 3
     /// How much the selected tile grows.
     private static let lift: Float = 0.05
     /// Storage reused from frame to frame — the tiles as drawn, and what the renderer gets —
@@ -67,6 +75,7 @@ final class SwitcherController {
         view = SwitcherView(device: device)
         icons = IconTextures(device: device)
         labels = LabelTextures(device: device)
+        captions = CaptionTextures(device: device)
         self.source = source
         self.thumbnails = thumbnails
         view.controller = self
@@ -114,6 +123,7 @@ final class SwitcherController {
         pointerAtOpen = NSEvent.mouseLocation
         pointerActive = false
         hoveredClose = nil
+        quitAllHovered = false
         fade = host.isPersistent ? 1 : 0
         host.setOpacity(CGFloat(fade))
         host.present()
@@ -202,8 +212,11 @@ final class SwitcherController {
         session.hover(at: location, displayed: displayed)
         let close = displayed.firstIndex { $0.closeHitArea.contains(location) }
             .map { session.windows[$0].id }
-        guard selected != session.selection || close != hoveredClose else { return }
+        let quitAll = session.layout.quitAllButton?.contains(location) == true
+        guard selected != session.selection || close != hoveredClose || quitAll != quitAllHovered
+        else { return }
         hoveredClose = close
+        quitAllHovered = quitAll
         needsRender = true
         onChange()
     }
@@ -245,6 +258,15 @@ final class SwitcherController {
             needsRender = true
         }
         if previewsSelection { updatePreview(dt) }
+        if session.isQuitAllArmed {
+            quitAllArmedFor += dt
+            if quitAllArmedFor > Self.quitAllTimeout {
+                session.disarmQuitAll()
+                needsRender = true
+            }
+        } else {
+            quitAllArmedFor = 0
+        }
         if needsRender || renderedVersion != thumbnails.version {
             render()
             onChange()
@@ -267,6 +289,11 @@ final class SwitcherController {
             if host?.isPersistent == true { open() }
         case .close:
             close()
+            if host?.isPersistent == true { open() }
+        case .quitAll:
+            let windows = session.windows
+            close()
+            onQuitAll(windows)
             if host?.isPersistent == true { open() }
         case .closeWindow(let id):
             closeWindow(id)
@@ -297,9 +324,11 @@ final class SwitcherController {
 
     /// A window closed outside the switcher.
     func noteClosed(_ id: WindowID) { session.noteClosed(id) }
+}
 
-    // MARK: Rendering
+// MARK: - Rendering
 
+extension SwitcherController {
     private func render() {
         needsRender = false
         defer {
@@ -331,7 +360,8 @@ final class SwitcherController {
         if budget.exhausted { needsRender = true }
         let frame = RenderFrame(
             canvas: view.canvas, panel: layout.panel, tiles: frameTiles, accent: accent,
-            frosted: view.blurEnabled, debugOverlay: debugOverlay)
+            frosted: view.blurEnabled, debugOverlay: debugOverlay,
+            quitAll: layout.quitAllButton.map(quitAllButton))
         #if BENCH
         if let benchTarget {
             renderer.render(frame, into: benchTarget)
@@ -340,6 +370,20 @@ final class SwitcherController {
         #endif
         renderer.render(frame, in: view.metalLayer)
     }
+
+    private func quitAllButton(_ rect: Rect) -> QuitAllButton {
+        let armed = session.isQuitAllArmed
+        let caption =
+            armed
+            ? captions.caption("Click again to quit all", color: Self.alarm)
+            : quitAllHovered ? captions.caption("Quit all apps") : nil
+        return QuitAllButton(
+            rect: rect, glyph: captions.symbol("power"), caption: caption, armed: armed,
+            hovered: quitAllHovered)
+    }
+
+    /// The armed caption's red: the close buttons' own.
+    private static let alarm = NSColor(srgbRed: 1, green: 0.373, blue: 0.341, alpha: 1)
 
     /// `displayed` ← the tiles as drawn: each grown by its emphasis, eased in and out.
     private func updateDisplayed() {
@@ -371,7 +415,6 @@ final class SwitcherController {
                     pixelHeight: Int(tile.frame.height * scale), windowAspect: window.aspectRatio)
             }
     }
-
 }
 
 // MARK: - Preview

@@ -200,4 +200,29 @@ struct SwitcherSessionTests {
         session.open(snapshot([window(1)]), viewport: screen)
         #expect(session.openCount == first + 1)
     }
+
+    @Test("Quit All takes two clicks; anything else in between disarms it")
+    func quitAll() {
+        var session = SwitcherSession()
+        session.open(
+            snapshot([window(1), window(2), window(3)]), viewport: screen,
+            config: LayoutConfig(footerHeight: 26))
+        guard let button = session.layout.quitAllButton?.center else {
+            Issue.record("no Quit All button")
+            return
+        }
+        #expect(session.click(at: button) == .none)
+        #expect(session.isQuitAllArmed)
+        #expect(session.click(at: button) == .quitAll)
+        #expect(!session.isQuitAllArmed)
+
+        _ = session.click(at: button)
+        _ = session.navigation(.tab)
+        #expect(!session.isQuitAllArmed)
+        _ = session.click(at: button)
+        session.hover(at: button)
+        #expect(session.isQuitAllArmed && session.selection == 2)  // hovering the button: no move
+        session.disarmQuitAll()
+        #expect(session.click(at: button) == .none)
+    }
 }

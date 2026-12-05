@@ -152,4 +152,20 @@ struct LayoutTests {
         #expect(below == nearest)
         #expect(result.neighbor(of: below, .up) == firstRow.first!)
     }
+
+    @Test("a footer puts the Quit All button in the card's corner, concentric, under the tiles")
+    func footer() throws {
+        let config = LayoutConfig(footerHeight: 26)
+        let result = Layout(
+            aspectRatios: [1.6, 0.6, 2.2, 1.0, 1.3], viewport: screen, config: config)
+        let button = try #require(result.quitAllButton)
+        let panel = try #require(result.panel)
+        let block = result.tiles.dropFirst().reduce(result.tiles[0].bounds) { $0.union($1.bounds) }
+        #expect(button.size == SIMD2(repeating: Layout.quitAllSide))
+        #expect(button.center == SIMD2(panel.maxX, panel.maxY) - config.panelPadding)
+        #expect(button.minY >= block.maxY + 8)
+        #expect(panel.union(button) == panel && screen.union(panel) == screen)
+        #expect(result.hitTest(button.center) == .quitAllButton)
+        #expect(Layout(aspectRatios: [1.6], viewport: screen).quitAllButton == nil)
+    }
 }

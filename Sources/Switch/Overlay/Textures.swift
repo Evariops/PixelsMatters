@@ -160,6 +160,58 @@ final class IconTextures {
     }
 }
 
+/// Fixed captions and glyphs (the "Quit All" button's), rasterised once each.
+@MainActor
+final class CaptionTextures {
+    private let device: any MTLDevice
+    private var cache: [String: any MTLTexture] = [:]
+    /// Drawn at twice the size shown (13 pt captions, on Retina).
+    private static let font = NSFont.systemFont(ofSize: 26, weight: .medium)
+
+    init(device: any MTLDevice) {
+        self.device = device
+    }
+
+    /// `text` in `color`, cached by text alone: each caption has one colour.
+    func caption(_ text: String, color: NSColor = .white) -> (any MTLTexture)? {
+        if let cached = cache[text] { return cached }
+        let attributes: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: color]
+        let lineHeight = Self.font.ascender - Self.font.descender
+        let width = Int((text as NSString).size(withAttributes: attributes).width.rounded(.up))
+        let height = Int(lineHeight.rounded(.up))
+        let texture = TextureFactory.appKitTexture(device: device, width: width, height: height) {
+            (text as NSString)
+                .draw(at: NSPoint(x: 0, y: -Self.font.descender), withAttributes: attributes)
+        }
+        cache[text] = texture
+        return texture
+    }
+
+    /// The SF Symbol `name` in white, `side` pixels square.
+    func symbol(_ name: String, side: Int = 64) -> (any MTLTexture)? {
+        if let cached = cache[name] { return cached }
+        let configuration =
+            NSImage.SymbolConfiguration(
+                pointSize: CGFloat(side) * 0.8, weight: .semibold
+            )
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        guard
+            let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(configuration)
+        else { return nil }
+        let texture = TextureFactory.appKitTexture(device: device, width: side, height: side) {
+            let scale = min(CGFloat(side) / image.size.width, CGFloat(side) / image.size.height)
+            let drawn = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(
+                in: NSRect(
+                    x: (CGFloat(side) - drawn.width) / 2, y: (CGFloat(side) - drawn.height) / 2,
+                    width: drawn.width, height: drawn.height))
+        }
+        cache[name] = texture
+        return texture
+    }
+}
+
 /// The header label of each tile — app icon then title, one line, truncated with "…" to the
 /// tile width — rasterised once per window and redrawn only when its title or width changes.
 @MainActor

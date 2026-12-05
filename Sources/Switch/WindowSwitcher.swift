@@ -164,6 +164,7 @@ package final class WindowSwitcher {
         controller.view.blurEnabled = blursBackground
         controller.canOpen = { [weak self] in self?.canOpen() ?? false }
         controller.onActivate = { [weak self] window in self?.activate(window) }
+        controller.onQuitAll = { [weak self] windows in self?.quitAll(windows) }
         let activation = self.activation
         controller.onCloseWindow = { window in
             await Task.detached { await activation.close(window) }.value
@@ -284,6 +285,25 @@ package final class WindowSwitcher {
             case .failed:
                 diagnostics.activationFailures += 1
                 Log.activation.error("Activation failed")
+            }
+        }
+    }
+
+    /// "Quit All": every app shown quits as with ⌘Q, so one with unsaved work asks first.
+    /// The Finder can't quit: its windows are closed instead.
+    private func quitAll(_ windows: [WindowDescriptor]) {
+        var pids: [ProcessID] = []
+        for window in windows where !pids.contains(window.pid) { pids.append(window.pid) }
+        Log.lifecycle.notice("Quit All: \(pids.count) apps")
+        let activation = self.activation
+        for pid in pids where pid != ProcessInfo.processInfo.processIdentifier {
+            guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
+            if app.bundleIdentifier == "com.apple.finder" {
+                for window in windows where window.pid == pid {
+                    Task.detached { _ = await activation.close(window) }
+                }
+            } else {
+                app.terminate()
             }
         }
     }

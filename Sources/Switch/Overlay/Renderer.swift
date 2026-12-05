@@ -25,6 +25,17 @@ struct RenderFrame {
     var frosted = true
     /// Lab only: outlines each tile frame (magenta) and the drawn thumbnail (green).
     var debugOverlay = false
+    var quitAll: QuitAllButton?
+}
+
+/// The card's round "Quit All" button: a power glyph, red once armed (one more click
+/// quits), with a caption at its left while hovered or armed.
+struct QuitAllButton {
+    var rect: Rect
+    var glyph: (any MTLTexture)?
+    var caption: (any MTLTexture)?
+    var armed: Bool
+    var hovered: Bool
 }
 
 enum RendererError: Error {
@@ -72,6 +83,11 @@ final class SwitcherRenderer {
         static let closeRedRim = SIMD4<Float>(0.886, 0.275, 0.247, 1)
         static let closeIdle = SIMD4<Float>(0.36, 0.36, 0.37, 1)
         static let closeIdleRim = SIMD4<Float>(0.28, 0.28, 0.29, 1)
+        static let quitAll = ShapeStyle(
+            fill: SIMD4(1, 1, 1, 1) * 0.08, stroke: SIMD4(1, 1, 1, 1) * 0.16, width: 1)
+        static let quitAllHovered = ShapeStyle(
+            fill: SIMD4(1, 1, 1, 1) * 0.16, stroke: SIMD4(1, 1, 1, 1) * 0.24, width: 1)
+        static let quitAllArmed = ShapeStyle(fill: closeRed)
     }
 
     init(device: any MTLDevice) throws {
@@ -127,6 +143,8 @@ final class SwitcherRenderer {
                 panel, radius: Style.panelRadius,
                 frame.frosted ? Style.panel : Style.panelWithoutBlur)
         }
+        // Before the tiles: a lifted tile's shadow falls over it.
+        if let button = frame.quitAll { draw(button, &painter) }
         drawResting(frame.tiles, &painter, debug: frame.debugOverlay)
         // Least emphasised first: a tile growing over its neighbours is drawn above them,
         // its shadow falling on them.
@@ -142,96 +160,6 @@ final class SwitcherRenderer {
         }
         encoder.endEncoding()
         return commands
-    }
-
-    /// The tiles at rest, layer by layer: the same pixels as tile by tile, since they don't
-    /// overlap, with one pipeline change per layer instead of per quad.
-    private func drawResting(_ tiles: [RenderTile], _ painter: inout Painter, debug: Bool) {
-        let resting = tiles.lazy.filter { $0.emphasis == 0 }
-        painter.shapes(resting.map(\.tile.frame), radius: Style.tileRadius, Style.plate)
-        for item in resting { picture(item, &painter) }
-        painter.shapes(resting.map(\.tile.frame), radius: Style.tileRadius, Style.hairline)
-        for item in resting { label(item, &painter) }
-        let idle = CloseStyle(fill: Style.closeIdle, rim: Style.closeIdleRim, glyph: 0)
-        painter.closeButtons(resting.filter { !$0.closeHovered }.map(\.tile.closeButton), idle)
-        for item in resting where item.closeHovered { closeButton(item, &painter) }
-        guard debug else { return }
-        for item in resting { outline(item, &painter) }
-    }
-
-    /// One lifted tile, whole: shadow, plate, picture, hairline, label, close button.
-    private func draw(_ item: RenderTile, _ painter: inout Painter, debug: Bool) {
-        let tile = item.tile
-        let casting = tile.frame.insetBy(dx: -Style.shadowBlur, dy: -Style.shadowBlur)
-        painter.shadow(
-            Rect(origin: casting.origin + SIMD2(0, Style.shadowDrop), size: casting.size),
-            radius: Style.tileRadius, blur: Style.shadowBlur,
-            opacity: Style.shadowOpacity * item.emphasis)
-        painter.shape(tile.frame, radius: Style.tileRadius, Style.plate)
-        picture(item, &painter)
-        painter.shape(tile.frame, radius: Style.tileRadius, Style.hairline)
-        label(item, &painter)
-        closeButton(item, &painter)
-        if debug { outline(item, &painter) }
-    }
-
-    /// The thumbnail at its own aspect — a window clamped by the layout is letterboxed, never
-    /// stretched — or else the app icon.
-    private func picture(_ item: RenderTile, _ painter: inout Painter) {
-        if let thumbnail = item.thumbnail {
-            painter.texture(
-                thumbnail, Self.thumbnailRect(item, thumbnail), radius: Style.tileRadius)
-        } else if let icon = item.icon {
-            painter.texture(icon, item.tile.iconRect, radius: 0)
-        }
-    }
-
-    private static func thumbnailRect(_ item: RenderTile, _ thumbnail: any MTLTexture) -> Rect {
-        item.tile.frame.fitting(
-            aspectRatio: Float(thumbnail.width) / Float(max(1, thumbnail.height)))
-    }
-
-    private func label(_ item: RenderTile, _ painter: inout Painter) {
-        guard let label = item.label else { return }
-        let aspect = Float(label.width) / Float(max(1, label.height))
-        painter.texture(label, item.tile.labelRect(aspect: aspect), radius: 0)
-    }
-
-    private func closeButton(_ item: RenderTile, _ painter: inout Painter) {
-        let mix = SIMD4<Float>(repeating: item.emphasis)
-        painter.closeButton(
-            item.tile.closeButton,
-            CloseStyle(
-                fill: simd_mix(Style.closeIdle, Style.closeRed, mix),
-                rim: simd_mix(Style.closeIdleRim, Style.closeRedRim, mix),
-                glyph: item.closeHovered ? 1 : 0))
-    }
-
-    /// Lab: the tile frame in magenta, the drawn picture in green.
-    private func outline(_ item: RenderTile, _ painter: inout Painter) {
-        let drawn =
-            item.thumbnail.map { Self.thumbnailRect(item, $0) }
-            ?? (item.icon == nil ? item.tile.frame : item.tile.iconRect)
-        painter.shape(item.tile.frame, radius: 0, ShapeStyle(stroke: SIMD4(1, 0, 1, 1), width: 1))
-        painter.shape(drawn, radius: 0, ShapeStyle(stroke: SIMD4(0, 1, 0, 1), width: 1))
-    }
-
-    /// Calls `body` with each lifted tile (emphasis above 0), least lifted first and in index
-    /// order among equals — a stable sort, without the array: a frame has a few lifted tiles.
-    private static func forEachLifted(_ tiles: [RenderTile], _ body: (RenderTile) -> Void) {
-        var last: (emphasis: Float, index: Int) = (0, -1)
-        while true {
-            var next: Int?
-            for index in tiles.indices {
-                let emphasis = tiles[index].emphasis
-                guard emphasis > 0, (emphasis, index) > last else { continue }
-                if let best = next, (tiles[best].emphasis, best) < (emphasis, index) { continue }
-                next = index
-            }
-            guard let next else { return }
-            body(tiles[next])
-            last = (tiles[next].emphasis, next)
-        }
     }
 
     /// Encodes quads; uniforms go inline (`setVertexBytes`), so nothing the GPU may still be
@@ -271,10 +199,12 @@ final class SwitcherRenderer {
             quad(rect, radius: radius)
         }
 
-        mutating func texture(_ texture: any MTLTexture, _ rect: Rect, radius: Float) {
+        mutating func texture(
+            _ texture: any MTLTexture, _ rect: Rect, radius: Float, opacity: Float = 1
+        ) {
             use(.texture)
             encoder.setFragmentTexture(texture, index: 0)
-            quad(rect, radius: radius)
+            quad(rect, radius: radius, opacity: opacity)
         }
 
         mutating func closeButton(_ rect: Rect, _ style: CloseStyle) {
@@ -401,6 +331,123 @@ private struct CloseStyle {
     var fill: SIMD4<Float>
     var rim: SIMD4<Float>
     var glyph: Float
+}
+
+// MARK: - Drawing
+
+extension SwitcherRenderer {
+    /// The tiles at rest, layer by layer: the same pixels as tile by tile, since they don't
+    /// overlap, with one pipeline change per layer instead of per quad.
+    private func drawResting(_ tiles: [RenderTile], _ painter: inout Painter, debug: Bool) {
+        let resting = tiles.lazy.filter { $0.emphasis == 0 }
+        painter.shapes(resting.map(\.tile.frame), radius: Style.tileRadius, Style.plate)
+        for item in resting { picture(item, &painter) }
+        painter.shapes(resting.map(\.tile.frame), radius: Style.tileRadius, Style.hairline)
+        for item in resting { label(item, &painter) }
+        let idle = CloseStyle(fill: Style.closeIdle, rim: Style.closeIdleRim, glyph: 0)
+        painter.closeButtons(resting.filter { !$0.closeHovered }.map(\.tile.closeButton), idle)
+        for item in resting where item.closeHovered { closeButton(item, &painter) }
+        guard debug else { return }
+        for item in resting { outline(item, &painter) }
+    }
+
+    private func draw(_ button: QuitAllButton, _ painter: inout Painter) {
+        let rect = button.rect
+        let style =
+            button.armed
+            ? Style.quitAllArmed : button.hovered ? Style.quitAllHovered : Style.quitAll
+        painter.shape(rect, radius: rect.height / 2, style)
+        if let glyph = button.glyph {
+            let side = rect.height * 0.5
+            painter.texture(
+                glyph, Rect(origin: rect.center - side / 2, size: SIMD2(side, side)), radius: 0,
+                opacity: button.armed || button.hovered ? 1 : 0.7)
+        }
+        guard let caption = button.caption else { return }
+        let height: Float = 14
+        let width = height * Float(caption.width) / Float(max(1, caption.height))
+        painter.texture(
+            caption,
+            Rect(
+                x: rect.minX - 10 - width, y: rect.center.y - height / 2, width: width,
+                height: height),
+            radius: 0)
+    }
+
+    /// One lifted tile, whole: shadow, plate, picture, hairline, label, close button.
+    private func draw(_ item: RenderTile, _ painter: inout Painter, debug: Bool) {
+        let tile = item.tile
+        let casting = tile.frame.insetBy(dx: -Style.shadowBlur, dy: -Style.shadowBlur)
+        painter.shadow(
+            Rect(origin: casting.origin + SIMD2(0, Style.shadowDrop), size: casting.size),
+            radius: Style.tileRadius, blur: Style.shadowBlur,
+            opacity: Style.shadowOpacity * item.emphasis)
+        painter.shape(tile.frame, radius: Style.tileRadius, Style.plate)
+        picture(item, &painter)
+        painter.shape(tile.frame, radius: Style.tileRadius, Style.hairline)
+        label(item, &painter)
+        closeButton(item, &painter)
+        if debug { outline(item, &painter) }
+    }
+
+    /// The thumbnail at its own aspect — a window clamped by the layout is letterboxed, never
+    /// stretched — or else the app icon.
+    private func picture(_ item: RenderTile, _ painter: inout Painter) {
+        if let thumbnail = item.thumbnail {
+            painter.texture(
+                thumbnail, Self.thumbnailRect(item, thumbnail), radius: Style.tileRadius)
+        } else if let icon = item.icon {
+            painter.texture(icon, item.tile.iconRect, radius: 0)
+        }
+    }
+
+    private static func thumbnailRect(_ item: RenderTile, _ thumbnail: any MTLTexture) -> Rect {
+        item.tile.frame.fitting(
+            aspectRatio: Float(thumbnail.width) / Float(max(1, thumbnail.height)))
+    }
+
+    private func label(_ item: RenderTile, _ painter: inout Painter) {
+        guard let label = item.label else { return }
+        let aspect = Float(label.width) / Float(max(1, label.height))
+        painter.texture(label, item.tile.labelRect(aspect: aspect), radius: 0)
+    }
+
+    private func closeButton(_ item: RenderTile, _ painter: inout Painter) {
+        let mix = SIMD4<Float>(repeating: item.emphasis)
+        painter.closeButton(
+            item.tile.closeButton,
+            CloseStyle(
+                fill: simd_mix(Style.closeIdle, Style.closeRed, mix),
+                rim: simd_mix(Style.closeIdleRim, Style.closeRedRim, mix),
+                glyph: item.closeHovered ? 1 : 0))
+    }
+
+    /// Lab: the tile frame in magenta, the drawn picture in green.
+    private func outline(_ item: RenderTile, _ painter: inout Painter) {
+        let drawn =
+            item.thumbnail.map { Self.thumbnailRect(item, $0) }
+            ?? (item.icon == nil ? item.tile.frame : item.tile.iconRect)
+        painter.shape(item.tile.frame, radius: 0, ShapeStyle(stroke: SIMD4(1, 0, 1, 1), width: 1))
+        painter.shape(drawn, radius: 0, ShapeStyle(stroke: SIMD4(0, 1, 0, 1), width: 1))
+    }
+
+    /// Calls `body` with each lifted tile (emphasis above 0), least lifted first and in index
+    /// order among equals — a stable sort, without the array: a frame has a few lifted tiles.
+    private static func forEachLifted(_ tiles: [RenderTile], _ body: (RenderTile) -> Void) {
+        var last: (emphasis: Float, index: Int) = (0, -1)
+        while true {
+            var next: Int?
+            for index in tiles.indices {
+                let emphasis = tiles[index].emphasis
+                guard emphasis > 0, (emphasis, index) > last else { continue }
+                if let best = next, (tiles[best].emphasis, best) < (emphasis, index) { continue }
+                next = index
+            }
+            guard let next else { return }
+            body(tiles[next])
+            last = (tiles[next].emphasis, next)
+        }
+    }
 }
 
 extension SwitcherRenderer {

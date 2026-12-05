@@ -24,6 +24,7 @@ A new color mode reverts after 15 seconds unless you keep it, so a mode the moni
 - The last window you used comes first, however it got the focus (a click, ⌘-Tab, the Dock, Mission Control), so the first Tab lands on the previous one.
 - It lists the windows on screen, on other Spaces, of hidden apps, and minimized ones you used since launch.
 - While you choose, the selected window shows where it is, as if brought to the front.
+- The power button in the card's corner quits every app shown, as ⌘Q would: an app with unsaved work asks first. The first click arms it (red), the second quits; it disarms after 3 seconds.
 - It can replace ⌘-Tab, and be turned off in the settings.
 
 It needs Screen Recording for the window titles and thumbnails, and Accessibility to bring the exact window forward. Thumbnails are taken when the switcher opens, and never leave the Mac.
