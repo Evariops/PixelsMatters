@@ -11,7 +11,7 @@ let package = Package(
         // The app: the menu bar panel and the settings window, around the modules below.
         .executableTarget(
             name: "PixelsMatters",
-            dependencies: ["Design", "Monitors", "Switch"],
+            dependencies: ["Design", "Monitors", "Switch", "Capture"],
             swiftSettings: settings
         ),
         // Brightness, resolution, color and main display, per connected display.
@@ -23,11 +23,23 @@ let package = Package(
         // The window switcher: every window, most recently used first, with its thumbnail.
         .target(
             name: "Switch",
-            dependencies: ["Design"],
+            dependencies: ["Design", "Shared"],
+            swiftSettings: settings
+        ),
+        // Screenshots: an area of the screen, saved to a folder and copied to the clipboard.
+        .target(
+            name: "Capture",
+            dependencies: ["Design", "Shared"],
             swiftSettings: settings
         ),
         // The look the modules share: palette, type and small components.
         .target(name: "Design", swiftSettings: settings),
+        // What the modules share beyond the look: global shortcuts and the permissions they need.
+        .target(
+            name: "Shared",
+            dependencies: ["Design"],
+            swiftSettings: settings
+        ),
         .testTarget(
             name: "MonitorsTests",
             dependencies: ["Monitors"],
@@ -35,7 +47,17 @@ let package = Package(
         ),
         .testTarget(
             name: "SwitchTests",
-            dependencies: ["Switch"],
+            dependencies: ["Switch", "Shared"],
+            swiftSettings: settings
+        ),
+        .testTarget(
+            name: "CaptureTests",
+            dependencies: ["Capture", "Shared"],
+            swiftSettings: settings
+        ),
+        .testTarget(
+            name: "SharedTests",
+            dependencies: ["Shared"],
             swiftSettings: settings
         ),
     ]

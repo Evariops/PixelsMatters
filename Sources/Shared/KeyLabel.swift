@@ -1,22 +1,13 @@
 import AppKit
 import Carbon.HIToolbox
 
-extension KeyModifiers {
-    init(_ flags: NSEvent.ModifierFlags) {
-        self = []
-        if flags.contains(.command) { insert(.command) }
-        if flags.contains(.option) { insert(.option) }
-        if flags.contains(.control) { insert(.control) }
-        if flags.contains(.shift) { insert(.shift) }
-    }
-}
-
 /// Display strings for shortcuts, in macOS order (`⌃⌥⇧⌘`). Character keys are named after
 /// what they type on the current keyboard layout, so the same physical key reads `A` on
-/// QWERTY and `Q` on AZERTY.
+/// QWERTY and `Q` on AZERTY. The digit row reads as digits on every layout, as macOS shows
+/// it, even where the digits need ⇧ (`⌘⇧2`, not `⌘⇧É`, on AZERTY).
 @MainActor
-enum KeyLabel {
-    static func string(for hotkey: Hotkey) -> String {
+package enum KeyLabel {
+    package static func string(for hotkey: Hotkey) -> String {
         var result = ""
         if hotkey.modifiers.contains(.control) { result += "⌃" }
         if hotkey.modifiers.contains(.option) { result += "⌥" }
@@ -35,7 +26,7 @@ enum KeyLabel {
         case KeyCode.rightArrow: "→"
         case KeyCode.upArrow: "↑"
         case KeyCode.downArrow: "↓"
-        default: named[Int(code)] ?? typed(by: code) ?? "Key \(code)"
+        default: named[Int(code)] ?? digit(code) ?? typed(by: code) ?? "Key \(code)"
         }
     }
 
@@ -48,11 +39,42 @@ enum KeyLabel {
         kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟", kVK_Help: "Help",
     ]
 
-    private static func typed(by code: UInt16) -> String? {
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-            let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
-        else { return nil }
+    private static let digitRow: Set<Int> = [
+        kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7,
+        kVK_ANSI_8, kVK_ANSI_9, kVK_ANSI_0,
+    ]
+
+    /// The digit a key of the digit row types, with or without ⇧.
+    private static func digit(_ code: UInt16) -> String? {
+        guard digitRow.contains(Int(code)) else { return nil }
+        for shift in [false, true] {
+            if let typed = typed(by: code, shift: shift), typed.count == 1,
+                typed.first?.isASCII == true, typed.first?.isNumber == true
+            {
+                return typed
+            }
+        }
+        return nil
+    }
+
+    /// What `code` types, lowercased, on the Latin layout macOS falls back on for shortcuts when
+    /// the one in use isn't Latin (Russian, Greek…): on the same physical key, the letter
+    /// shortcuts expect.
+    package static func latinCharacter(for code: UInt16) -> Character? {
+        guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+        return typed(by: code, in: source)?.lowercased().first
+    }
+
+    private static func typed(by code: UInt16, shift: Bool = false) -> String? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+        return typed(by: code, shift: shift, in: source)
+    }
+
+    private static func typed(by code: UInt16, shift: Bool = false, in source: TISInputSource) -> String? {
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
         let layout = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        // UCKeyTranslate takes the Carbon modifier bits shifted down by 8.
+        let modifiers = shift ? UInt32(shiftKey >> 8) & 0xFF : 0
         var deadKeyState: UInt32 = 0
         var characters = [UniChar](repeating: 0, count: 4)
         var length = 0
@@ -60,7 +82,7 @@ enum KeyLabel {
             guard let base = bytes.baseAddress else { return OSStatus(paramErr) }
             return UCKeyTranslate(
                 base.assumingMemoryBound(to: UCKeyboardLayout.self), code,
-                UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                UInt16(kUCKeyActionDisplay), modifiers, UInt32(LMGetKbdType()),
                 OptionBits(kUCKeyTranslateNoDeadKeysBit), &deadKeyState, characters.count,
                 &length, &characters)
         }

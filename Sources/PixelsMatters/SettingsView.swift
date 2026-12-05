@@ -1,3 +1,4 @@
+import Capture
 import Design
 import Monitors
 import os
@@ -9,15 +10,17 @@ import SwiftUI
 enum SettingsPage: Hashable {
     case general
     case switcher
+    case capture
     /// A display, by identity: its ID may change when it is plugged in again.
     case display(String)
 }
 
-/// The settings window, in two panes: the pages on the left (General, Switch, then one per connected display),
+/// The settings window, in two panes: the pages on the left (General, Switch, Capture, then one per connected display),
 /// the one picked on the right, in the menu's look.
 struct SettingsView: View {
     let monitors: DisplayManager
     let switcher: WindowSwitcher
+    let capture: ScreenCapture
     @Binding var selection: SettingsPage?
 
     var body: some View {
@@ -52,6 +55,8 @@ struct SettingsView: View {
                 .tag(SettingsPage.general)
             SidebarRow(icon: "rectangle.on.rectangle.angled", title: "Switch", subtitle: switcher.isEnabled ? nil : "Off")
                 .tag(SettingsPage.switcher)
+            SidebarRow(icon: "camera.viewfinder", title: "Capture", subtitle: capture.isEnabled ? nil : "Off")
+                .tag(SettingsPage.capture)
             Section("Monitors") {
                 ForEach(monitors.displays) { display in
                     SidebarRow(
@@ -77,6 +82,8 @@ struct SettingsView: View {
             }
         case .switcher?:
             SwitchSettingsPage(switcher: switcher)
+        case .capture?:
+            CaptureSettingsPage(capture: capture)
         case .general?, nil:
             GeneralPage()
         }

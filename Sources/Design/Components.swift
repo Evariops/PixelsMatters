@@ -443,3 +443,91 @@ package struct SettingSwitch: View {
             .controlSize(.mini)
     }
 }
+
+/// A permission the app needs: its state, what it is for, and the button that asks for it.
+package struct PermissionRow: View {
+    let name: String
+    let purpose: String
+    let isGranted: Bool
+    let request: () -> Void
+
+    package init(name: String, purpose: String, isGranted: Bool, request: @escaping () -> Void) {
+        self.name = name
+        self.purpose = purpose
+        self.isGranted = isGranted
+        self.request = request
+    }
+
+    package var body: some View {
+        HStack(spacing: 10) {
+            StatusDot(kind: isGranted ? .live : .caution)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.sans(13))
+                    .foregroundStyle(Palette.text)
+                Text(purpose)
+                    .font(.sans(11.5))
+                    .foregroundStyle(Palette.muted)
+            }
+            Spacer(minLength: 6)
+            if isGranted {
+                Text("Allowed")
+                    .font(.mono(11.5))
+                    .foregroundStyle(Palette.secondary)
+            } else {
+                Button("Allow", action: request)
+                    .buttonStyle(.flat)
+            }
+        }
+    }
+}
+
+/// The top of a module's settings page: its icon, name and one line on what it does, and the
+/// switch that turns it on or off.
+package struct PageHeader: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+
+    package init(icon: String, title: String, subtitle: String, isOn: Binding<Bool>) {
+        self.icon = icon
+        self.title = title
+        self.subtitle = subtitle
+        _isOn = isOn
+    }
+
+    package var body: some View {
+        HStack(spacing: 12) {
+            IconTile(systemName: icon, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.display(15))
+                    .foregroundStyle(Palette.text)
+                Text(subtitle)
+                    .font(.sans(12))
+                    .foregroundStyle(Palette.secondary)
+            }
+            Spacer(minLength: 6)
+            SettingSwitch(title, isOn: $isOn)
+        }
+    }
+}
+
+/// A group of settings under its section label.
+package struct SettingGroup<Rows: View>: View {
+    let title: String
+    @ViewBuilder let rows: () -> Rows
+
+    package init(_ title: String, @ViewBuilder rows: @escaping () -> Rows) {
+        self.title = title
+        self.rows = rows
+    }
+
+    package var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(title: title)
+            rows()
+        }
+    }
+}

@@ -1,5 +1,6 @@
 import Carbon.HIToolbox
 import Foundation
+import Shared
 
 /// What "Copy Diagnostics" reports. Nothing leaves the Mac unless the user pastes it, and no
 /// window title is included.

@@ -1,6 +1,7 @@
 import AppKit
 import Metal
 import os
+import Shared
 
 /// Runs one switcher: it owns the session and the view, renders, and carries out each input's
 /// effect. The host decides where the view lives — the overlay panel in the app, an ordinary

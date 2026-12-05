@@ -1,3 +1,5 @@
+import Shared
+
 /// The switcher's interaction core: which windows are shown, in what order, where, which one
 /// is selected, and what every input means. A pure value — the host (overlay or lab) feeds it
 /// snapshots and inputs and carries out the returned `Effect`s with the system.

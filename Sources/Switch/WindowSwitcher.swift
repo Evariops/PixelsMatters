@@ -1,6 +1,7 @@
 import AppKit
 import Metal
 import Observation
+import Shared
 
 /// The window switcher as the app sees it: its settings and permissions, and what runs it — the
 /// trigger, the ⌘-Tab override, focus tracking, system events, and what activating or closing a
@@ -17,8 +18,7 @@ package final class WindowSwitcher {
     }
     var trigger: Hotkey {
         didSet {
-            defaults.set(Int(trigger.keyCode), forKey: Keys.triggerKeyCode)
-            defaults.set(trigger.modifiers.rawValue, forKey: Keys.triggerModifiers)
+            trigger.save(to: defaults, keyCodeKey: Keys.triggerKeyCode, modifiersKey: Keys.triggerModifiers)
             applyInputs()
         }
     }
@@ -70,8 +70,6 @@ package final class WindowSwitcher {
     @ObservationIgnored private var registeredTrigger: Hotkey?
     /// The activation still settling: the next one, or an open, cancels it.
     @ObservationIgnored private var activationTask: Task<ActivationOutcome, Never>?
-    /// Permissions asked for in this process: macOS prompts once, System Settings comes next.
-    @ObservationIgnored private var requested: Set<Permission> = []
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var memoryPressure: (any DispatchSourceMemoryPressure)?
     #if DEBUG
@@ -80,18 +78,9 @@ package final class WindowSwitcher {
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        // `object(forKey:)`, not `integer(forKey:)`: key code 0 is the A key, not "unset".
-        if let keyCode = defaults.object(forKey: Keys.triggerKeyCode) as? Int,
-            let modifiers = defaults.object(forKey: Keys.triggerModifiers) as? Int,
-            case let stored = Hotkey(
-                keyCode: UInt16(clamping: keyCode),
-                modifiers: KeyModifiers(rawValue: modifiers).intersection(.all)),
-            stored.isValidTrigger
-        {
-            trigger = stored
-        } else {
-            trigger = .defaultTrigger
-        }
+        trigger =
+            Hotkey(defaults: defaults, keyCodeKey: Keys.triggerKeyCode, modifiersKey: Keys.triggerModifiers)
+            ?? .defaultTrigger
         replacesCommandTab = defaults.bool(forKey: Keys.replacesCommandTab)
         previewsSelection = defaults.object(forKey: Keys.previewsSelection) as? Bool ?? true
         blursBackground = defaults.object(forKey: Keys.blursBackground) as? Bool ?? true
@@ -127,22 +116,7 @@ package final class WindowSwitcher {
 
     /// The system prompt the first time, System Settings afterwards.
     func request(_ permission: Permission) {
-        let system = SystemPermissions()
-        if requested.contains(permission) {
-            system.openSettings(for: permission)
-        } else {
-            requested.insert(permission)
-            // Prompts only if macOS never asked this app (a new signature is a new app).
-            system.request(permission)
-            // Asked in an earlier launch: macOS won't prompt again, System Settings is the way.
-            var asked = defaults.stringArray(forKey: Keys.askedPermissions) ?? []
-            if asked.contains(permission.rawValue) {
-                system.openSettings(for: permission)
-            } else {
-                asked.append(permission.rawValue)
-                defaults.set(asked, forKey: Keys.askedPermissions)
-            }
-        }
+        SystemPermissions().request(permission, defaults: defaults)
         refreshPermissions()
     }
 
@@ -401,6 +375,5 @@ package final class WindowSwitcher {
         static let replacesCommandTab = "switch.replacesCommandTab"
         static let previewsSelection = "switch.previewsSelection"
         static let blursBackground = "switch.blursBackground"
-        static let askedPermissions = "switch.askedPermissions"
     }
 }

@@ -1,47 +1,7 @@
-/// Modifier flags. `rawValue` matches Carbon's `cmdKey` / `shiftKey` / `optionKey` /
-/// `controlKey` bits, so `RegisterEventHotKey` takes it as is.
-struct KeyModifiers: OptionSet, Hashable, Sendable {
-    let rawValue: Int
-    init(rawValue: Int) { self.rawValue = rawValue }
+import Shared
 
-    static let command = KeyModifiers(rawValue: 1 << 8)
-    static let shift = KeyModifiers(rawValue: 1 << 9)
-    static let option = KeyModifiers(rawValue: 1 << 11)
-    static let control = KeyModifiers(rawValue: 1 << 12)
-
-    /// A global shortcut needs one of these: Shift alone would swallow plain typing.
-    static let chord: KeyModifiers = [.command, .option, .control]
-
-    /// Every flag a shortcut can hold: anything else read back from the preferences is noise.
-    static let all: KeyModifiers = [.command, .shift, .option, .control]
-}
-
-/// A global shortcut: a virtual key code plus required modifiers.
-struct Hotkey: Equatable, Sendable {
-    var keyCode: UInt16
-    var modifiers: KeyModifiers
-
-    init(keyCode: UInt16, modifiers: KeyModifiers) {
-        self.keyCode = keyCode
-        self.modifiers = modifiers
-    }
-
+extension Hotkey {
     static let defaultTrigger = Hotkey(keyCode: KeyCode.tab, modifiers: .option)
-
-    /// Whether this combination can be a global trigger.
-    var isValidTrigger: Bool { !modifiers.isDisjoint(with: .chord) }
-}
-
-/// Virtual key codes (`kVK_*`) the switcher reads.
-enum KeyCode {
-    static let tab: UInt16 = 0x30
-    static let space: UInt16 = 0x31
-    static let `return`: UInt16 = 0x24
-    static let escape: UInt16 = 0x35
-    static let leftArrow: UInt16 = 0x7B
-    static let rightArrow: UInt16 = 0x7C
-    static let downArrow: UInt16 = 0x7D
-    static let upArrow: UInt16 = 0x7E
 }
 
 /// Keys the open switcher reacts to.
