@@ -14,6 +14,7 @@ struct MenuView: View {
     /// The panel this view lives in: the settings window posts the same key notifications.
     @State private var panel: NSWindow?
     @State private var isOpen = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
@@ -22,7 +23,7 @@ struct MenuView: View {
                     // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
                     .frame(maxHeight: maxListHeight)
                     .fixedSize(horizontal: false, vertical: true)
-                Footer(monitors: monitors, switcher: switcher, capture: capture)
+                Footer(monitors: monitors, switcher: switcher, capture: capture, afterClosing: afterClosing)
             }
         }
         .frame(width: 340)
@@ -53,12 +54,28 @@ struct MenuView: View {
     private func isPanel(_ notification: Notification) -> Bool {
         panel != nil && (notification.object as? NSWindow) === panel
     }
+
+    /// Closes the panel, then runs `action` once it is off the screen: a capture must not catch it, nor the
+    /// switcher open under it.
+    private func afterClosing(_ action: @escaping () -> Void) {
+        let window = panel
+        dismiss()
+        Task { @MainActor in
+            // It fades out: up to half a second, then one more frame for the screen to show it gone.
+            for _ in 0..<30 where window?.isVisible == true {
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            try? await Task.sleep(for: .milliseconds(32))
+            action()
+        }
+    }
 }
 
 private struct Footer: View {
     let monitors: DisplayManager
     let switcher: WindowSwitcher
     let capture: ScreenCapture
+    let afterClosing: (@escaping () -> Void) -> Void
 
     var body: some View {
         VStack(spacing: 4) {
@@ -72,44 +89,64 @@ private struct Footer: View {
                     help: "macOS needs Accessibility access so that F1/F2 adjust the display under the pointer."
                 ) { monitors.requestKeysPermission() }
             }
-            // One grant serves both modules: one notice, saying what it is for.
-            if let screenRecording {
-                Notice(
-                    icon: screenRecording.icon, text: screenRecording.text,
-                    help: "macOS needs Screen Recording access so that \(screenRecording.purpose)."
-                ) {
-                    capture.requestScreenRecording()
-                    switcher.refreshPermissions()
-                }
-            }
             // Until a capture goes right: one that wasn't saved must not pass for one that was.
             if let failure = capture.failure {
                 Notice(
                     icon: "exclamationmark.triangle", text: failure.summary, help: failure.detail, button: "Show"
                 ) { capture.openSettings() }
             }
-            HStack(spacing: 0) {
-                Spacer()
+            HStack(spacing: 6) {
+                // A missing Screen Recording shows on the module's chip: a click opens its settings, where
+                // it is granted, as the shortcut would.
+                if switcher.isEnabled {
+                    ModuleChip(
+                        name: "Switch", shortcut: switcher.triggerLabel, needsSetup: switcher.needsScreenRecording,
+                        help: "Every window, to bring one forward"
+                    ) { afterClosing(switcher.open) }
+                }
+                if capture.isEnabled {
+                    ModuleChip(
+                        name: "Capture", shortcut: capture.shortcutLabel, needsSetup: capture.needsScreenRecording,
+                        help: "An area of the screen, saved and copied"
+                    ) { afterClosing(capture.start) }
+                }
+                Spacer(minLength: 0)
                 FooterButtons()
             }
+            .padding(.leading, MenuView.margin)
             .padding([.trailing, .bottom], FooterButtons.inset)
         }
         .font(.sans(12))
     }
+}
 
-    private var screenRecording: (icon: String, text: String, purpose: String)? {
-        switch (switcher.needsScreenRecording, capture.needsScreenRecording) {
-        case (true, true):
-            ("rectangle.dashed", "Window thumbnails and captures",
-             "the window switcher can show your windows, and Capture can read the screen")
-        case (true, false):
-            ("rectangle.on.rectangle.angled", "Window titles and thumbnails",
-             "the window switcher can show your windows")
-        case (false, true):
-            ("camera.viewfinder", "Screen captures", "Capture can read the area you select")
-        case (false, false):
-            nil
+/// Switch or Capture, which live behind a shortcut, as a flat chip that names it and teaches the shortcut.
+/// A click runs it, as the shortcut would.
+private struct ModuleChip: View {
+    let name: String
+    let shortcut: String
+    /// Screen Recording is missing: an amber ring, and the click leads to the settings.
+    let needsSetup: Bool
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if needsSetup {
+                    StatusDot(kind: .caution)
+                }
+                Text(name)
+                Text(shortcut)
+                    .font(.mono(11))
+                    .foregroundStyle(Palette.muted)
+            }
         }
+        .buttonStyle(.flat)
+        .fixedSize()
+        .help(needsSetup ? "\(name) needs Screen Recording access: click to allow it" : "\(help) (\(shortcut))")
+        .accessibilityLabel(name)
+        .accessibilityHint(needsSetup ? "Needs Screen Recording access" : help)
     }
 }
 
@@ -154,9 +191,6 @@ private struct FooterButtons: View {
 
     var body: some View {
         HStack(spacing: Self.spacing) {
-            Text(label)
-                .foregroundStyle(Palette.muted)
-                .opacity(showsLabel ? 1 : 0)
             RoundButton(name: "Settings", shortcut: ",", onHover: hover) {
                 // An accessory app's windows open behind the frontmost app unless it is activated.
                 NSApp.activate()
@@ -173,6 +207,16 @@ private struct FooterButtons: View {
                     .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
                     .frame(width: 12, height: 12)
             }
+        }
+        // Left of the buttons, over the footer's free space rather than in its layout: the chips keep their place.
+        .overlay(alignment: .leading) {
+            let spacing = Self.spacing
+            Text(label)
+                .foregroundStyle(Palette.muted)
+                .fixedSize()
+                .opacity(showsLabel ? 1 : 0)
+                .alignmentGuide(.leading) { $0[.trailing] + spacing }
+                .allowsHitTesting(false)
         }
     }
 

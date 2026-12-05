@@ -122,6 +122,16 @@ package final class WindowSwitcher {
 
     package func requestScreenRecording() { request(.screenRecording) }
 
+    /// The trigger as macOS writes shortcuts, for the menu.
+    package var triggerLabel: String { KeyLabel.string(for: trigger) }
+
+    /// Opens without a held trigger, from the menu: the switcher stays until Escape, Return or a
+    /// click. Without Screen Recording, shows the settings instead, as the trigger would.
+    package func open() {
+        guard isEnabled, let controller, !controller.session.isVisible else { return }
+        controller.open()
+    }
+
     // MARK: Lifecycle
 
     /// Starts or stops everything with `isEnabled`.
