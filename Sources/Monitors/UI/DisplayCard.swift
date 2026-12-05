@@ -125,10 +125,11 @@ private struct ResolutionRow: View {
                             let index = shownIndex
                             dragFraction = nil
                             display.applyResolution(at: index)
+                        },
+                        bubble: {
+                            SharpnessLabel(size: size(at: shownIndex), sharpness: plan.sharpness(of: step(at: shownIndex)))
                         }
-                    ) {
-                        SharpnessLabel(size: size(at: shownIndex), sharpness: plan.sharpness(of: step(at: shownIndex)))
-                    }
+                    )
                 } else {
                     Text(size(at: 0))
                         .font(.sans(12, weight: .medium))

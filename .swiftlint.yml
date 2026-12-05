@@ -1,0 +1,27 @@
+# SwiftLint, strict in CI: a warning fails the build. `make lint` runs it locally.
+# Idiom and correctness rules only: the layout is written by hand, and size is not policed.
+# Every disabled rule says why.
+
+included:
+  - Sources
+  - Tests
+  - Package.swift
+
+disabled_rules:
+  # Short names where they are the convention: x, y, id, up, a color's r, g, b.
+  - identifier_name
+  # Lines are wrapped by hand, around 120 columns, longer when a split would read worse.
+  - line_length
+  # Multi-line literals and argument lists end with a comma: adding a line touches one line.
+  - trailing_comma
+  # A signature or condition that wraps puts its opening brace on a line of its own.
+  - opening_brace
+  # Size metrics: SwiftUI bodies, the switcher's renderer and the display code run long on purpose.
+  - type_body_length
+  - file_length
+  - function_body_length
+  - cyclomatic_complexity
+  - large_tuple
+  # String(decoding:as:) replaces a bad byte on purpose: a display's name or a tool's message with
+  # one still shows, rather than nothing.
+  - optional_data_string_conversion

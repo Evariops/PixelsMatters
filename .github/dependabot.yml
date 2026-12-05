@@ -5,6 +5,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A week before taking a new version: a compromised release is usually pulled by then.
+    cooldown:
+      default-days: 7
     # "ci(deps): bump …", filed under Dependencies by release-drafter.
     commit-message:
       prefix: ci

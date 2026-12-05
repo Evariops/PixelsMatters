@@ -133,8 +133,8 @@ package final class WindowSwitcher {
                 // A fresh history after a pause: the on-screen order is the best guess.
                 controller.seedFocus(frontToBack: source.onScreenFrontToBack())
                 focusTracker.start()
-                DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(1)) {
-                    [weak controller] in controller?.prewarm()
+                DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(1)) { [weak controller] in
+                    controller?.prewarm()
                 }
             }
         } else {

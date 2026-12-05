@@ -81,12 +81,6 @@ struct WindowSnapshot: Equatable, Sendable {
     /// The window the user is looking at: the front app's frontmost window, if any. It may
     /// be absent from `windows` (an untitled window is not admitted).
     var front: WindowID?
-
-    init(windows: [WindowDescriptor], allIDs: Set<WindowID>, front: WindowID?) {
-        self.windows = windows
-        self.allIDs = allIDs
-        self.front = front
-    }
 }
 
 /// Which CoreGraphics windows are user windows. Applied to windows of regular (Dock) apps

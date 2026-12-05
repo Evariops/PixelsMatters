@@ -57,7 +57,7 @@ struct LayoutTests {
     }
 
     @Test("rows are centered horizontally and the block vertically")
-    func centering() {
+    func centering() throws {
         let result = layout([1.6, 1, 0.75, 2, 1.3, 1.6, 0.6])
         for row in result.rows {
             let left = result.tiles[row.first!].bounds.minX
@@ -67,7 +67,7 @@ struct LayoutTests {
         let top = result.tiles.map(\.bounds.minY).min()!
         let bottom = result.tiles.map(\.bounds.maxY).max()!
         #expect(near((top + bottom) / 2, screen.center.y))
-        let panel = try! #require(result.panel)
+        let panel = try #require(result.panel)
         #expect(near(panel.center.x, screen.center.x) && near(panel.center.y, screen.center.y))
     }
 

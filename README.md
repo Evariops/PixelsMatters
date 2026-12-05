@@ -50,7 +50,7 @@ make identity  # once per Mac: a local signing identity, so that macOS keeps the
 make install   # build, copy to /Applications, launch
 ```
 
-`make run` builds and launches from `build/`, `make test` runs the tests, `make dump` prints what the app sees for each display without changing anything. For the switcher, `make lab` opens it in an ordinary window with synthetic windows and an inspector, `make bench` times its hot paths, and `make test-allocations` checks they allocate nothing.
+`make run` builds and launches from `build/`, `make test` runs the tests, `make lint` runs SwiftLint, `make dump` prints what the app sees for each display without changing anything. For the switcher, `make lab` opens it in an ordinary window with synthetic windows and an inspector, `make bench` times its hot paths, and `make test-allocations` checks they allocate nothing.
 
 ## Smooth resolutions
 
