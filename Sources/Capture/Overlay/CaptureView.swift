@@ -4,22 +4,21 @@ import QuartzCore
 /// One screen under the overlay: the screen frozen, the marks drawn on it, and the area being
 /// selected. The frozen picture sits exactly where the screen was, pixel for pixel, so nothing
 /// seems to change but the thin frame along the edges. Layers only, moved without animation.
+/// Keys are the panel's, whatever holds the focus.
 @MainActor
 final class CaptureView: NSView, NSTextFieldDelegate {
     let screen: FrozenScreen
     var tool: () -> Tool = { .select }
     var onChoose: (Selection) -> Void = { _ in }
     var onCancel: () -> Void = {}
+    /// A press, before anything else: text being typed on any screen becomes a mark.
+    var onPress: () -> Void = {}
     /// A mark was added: for the overlay's undo history.
     var onAnnotate: () -> Void = {}
-    /// Escape, ⌘Z and the tools' letters; `true` when handled.
-    var onKey: (NSEvent) -> Bool = { _ in false }
     /// The toolbar's area, where the pointer is an arrow.
     var isOverToolbar: (CGPoint) -> Bool = { _ in false }
 
     private(set) var annotations: [Annotation] = []
-    /// The whole screen blurred, made the first time the blur tool is used.
-    private(set) var blurred: CGImage?
 
     private var marks: [AnnotationLayer] = []
     private var draft: AnnotationLayer?
@@ -28,6 +27,9 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     private var start: CGPoint?
     private var selection: Selection?
     private var editor: NSTextField?
+    /// Off once the selection is made: clicks during the flash land nowhere, rather than in
+    /// the apps hidden under the frozen screen.
+    private var isInteractive = true
 
     private let background = CALayer()
     private let markLayer = CALayer()
@@ -96,19 +98,6 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    var isEditingText: Bool { editor != nil }
-
-    // MARK: Keys
-
-    override func keyDown(with event: NSEvent) {
-        // Unhandled keys are dropped, not beeped at.
-        _ = onKey(event)
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        onKey(event) || super.performKeyEquivalent(with: event)
-    }
-
     // MARK: Cursor
 
     private var cursor: NSCursor { tool() == .text ? .iBeam : .crosshair }
@@ -131,29 +120,27 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         if isOverToolbar(point) { NSCursor.arrow.set() } else { cursor.set() }
     }
 
-    /// Another tool: its cursor, at once. Not from `cursorUpdate`, where invalidating the
-    /// cursor rects asks AppKit for the very pass it is in.
+    /// Another tool: its cursor, at once, from the screen under the pointer alone. Not from
+    /// `cursorUpdate`, where invalidating the cursor rects asks AppKit for the very pass it is in.
     func toolChanged() {
         window?.invalidateCursorRects(for: self)
         guard let window else { return }
-        updateCursor(at: convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        guard bounds.contains(point) else { return }
+        updateCursor(at: point)
     }
 
     // MARK: Mouse
 
     override func mouseDown(with event: NSEvent) {
+        guard isInteractive else { return }
         window?.makeKey()
-        commitText()
+        onPress()
         let point = point(of: event)
         let tool = tool()
-        switch tool {
-        case .text:
+        if tool == .text {
             beginText(at: point)
             return
-        case .blur where blurred == nil:
-            blurred = Blur.image(of: screen.image, radius: Markup.blurRadius * screen.scale)
-        default:
-            break
         }
         window?.makeFirstResponder(self)
         start = point
@@ -162,7 +149,7 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start, let dragTool else { return }
+        guard isInteractive, let start, let dragTool else { return }
         let end = point(of: event)
         guard selection != nil || draft != nil || Selection.isDrag(from: start, to: end) else { return }
         let area = Selection(from: start, to: end, in: bounds.size, scale: screen.scale)
@@ -173,32 +160,40 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         case .arrow:
             setDraft(.arrow(from: start, to: end))
         case .blur:
-            if let area { setDraft(.blur(area.rect)) }
+            setDraft(.blur(area?.rect ?? .zero))
         case .highlight:
-            if let area { setDraft(.highlight(area.rect)) }
+            setDraft(.highlight(area?.rect ?? .zero))
         case .text:
             break
         }
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard isInteractive else { return }
         defer {
             start = nil
             dragTool = nil
         }
         if let draft {
             self.draft = nil
-            marks.append(draft)
-            annotations.append(draft.annotation)
-            onAnnotate()
+            if draft.annotation.isEmpty {
+                draft.removeFromSuperlayer()
+            } else {
+                marks.append(draft)
+                annotations.append(draft.annotation)
+                onAnnotate()
+            }
         }
         // A click selects nothing: the overlay waits for a drag.
         guard dragTool == .select, let selection else { return }
+        // Gone whether the overlay takes it or not: a slip is simply forgotten.
         self.selection = nil
+        layoutSelection(pointer: .zero)
         onChoose(selection)
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        guard isInteractive else { return }
         onCancel()
     }
 
@@ -214,14 +209,14 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         if let draft {
             draft.annotation = annotation
         } else {
-            let layer = AnnotationLayer(annotation: annotation, screen: screen, blurred: blurred)
+            let layer = AnnotationLayer(annotation: annotation, screen: screen)
             markLayer.addSublayer(layer)
             draft = layer
         }
     }
 
     private func add(_ annotation: Annotation) {
-        let layer = AnnotationLayer(annotation: annotation, screen: screen, blurred: blurred)
+        let layer = AnnotationLayer(annotation: annotation, screen: screen)
         markLayer.addSublayer(layer)
         marks.append(layer)
         annotations.append(annotation)
@@ -264,6 +259,7 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     /// The text typed becomes a mark; an empty one goes away.
     func commitText() {
         guard let editor else { return }
+        // First: taking the field away ends its editing, which calls here again.
         self.editor = nil
         let text = editor.stringValue.trimmingCharacters(in: .whitespaces)
         let origin = CGPoint(x: editor.frame.minX + Self.textInset, y: editor.frame.minY)
@@ -273,8 +269,9 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     }
 
     private func discardText() {
-        editor?.removeFromSuperview()
-        editor = nil
+        guard let editor else { return }
+        self.editor = nil
+        editor.removeFromSuperview()
         window?.makeFirstResponder(self)
     }
 
@@ -284,9 +281,16 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         editor.frame.size.width = max(24, ceil(width) + Self.textInset * 2 + 4)
     }
 
+    /// However the editing ends (Tab, the focus taken elsewhere), the text is kept as a mark:
+    /// no field is left behind, taking the keys.
+    func controlTextDidEndEditing(_ notification: Notification) {
+        commitText()
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
-        case #selector(NSResponder.insertNewline(_:)):
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)),
+            #selector(NSResponder.insertBacktab(_:)):
             commitText()
             return true
         case #selector(NSResponder.cancelOperation(_:)):
@@ -300,8 +304,9 @@ final class CaptureView: NSView, NSTextFieldDelegate {
 
     // MARK: Selection
 
-    /// The frozen screen and its marks alone: the selection is made.
+    /// The frozen screen and its marks alone: the selection is made, input is over.
     func clear() {
+        isInteractive = false
         for layer in shades + [border, edges, readoutBackground] { layer.isHidden = true }
     }
 
@@ -359,18 +364,17 @@ final class AnnotationLayer: CALayer {
     var annotation: Annotation {
         didSet { update() }
     }
-    private let screenSize: CGSize
-    private let blurred: CGImage?
+    /// The screen the mark is on: blur marks show its pixels, blurred.
+    private let screen: FrozenScreen?
 
     static var noAnimations: [String: any CAAction] {
         ["position": NSNull(), "bounds": NSNull(), "frame": NSNull(), "hidden": NSNull(), "contents": NSNull(),
          "opacity": NSNull()]
     }
 
-    init(annotation: Annotation, screen: FrozenScreen, blurred: CGImage?) {
+    init(annotation: Annotation, screen: FrozenScreen) {
         self.annotation = annotation
-        screenSize = screen.size
-        self.blurred = blurred
+        self.screen = screen
         super.init()
         contentsScale = screen.scale
         actions = Self.noAnimations
@@ -380,8 +384,7 @@ final class AnnotationLayer: CALayer {
     override init(layer: Any) {
         let other = layer as? AnnotationLayer
         annotation = other?.annotation ?? .blur(.zero)
-        screenSize = other?.screenSize ?? .zero
-        blurred = other?.blurred
+        screen = other?.screen
         super.init(layer: layer)
     }
 
@@ -393,12 +396,13 @@ final class AnnotationLayer: CALayer {
     }
 
     override func draw(in context: CGContext) {
+        guard let screen else { return }
         // Screen points from the top-left corner, y down, as `Markup` draws.
         if !contentsAreFlipped() {
             context.translateBy(x: 0, y: bounds.height)
             context.scaleBy(x: 1, y: -1)
         }
         context.translateBy(x: -frame.minX, y: -frame.minY)
-        Markup.draw(annotation, in: context, pixelScale: contentsScale, screen: screenSize, blurred: blurred)
+        Markup.draw(annotation, in: context, screen: screen)
     }
 }

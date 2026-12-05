@@ -59,8 +59,7 @@ private struct MenuBarIcon: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        // Also tells that Keep or Revert waits in the menu, should it close during a color change.
-        Image(systemName: monitors.hasPendingColorChange ? "clock.arrow.circlepath" : "rectangle.on.rectangle.angled")
+        Image(systemName: symbol)
             .accessibilityLabel("PixelsMatters")
             .onAppear {
                 let open = openSettings
@@ -72,7 +71,15 @@ private struct MenuBarIcon: View {
                     open()
                 }
                 switcher.onNeedsSetup = { show(.switcher) }
-                capture.onNeedsSetup = { show(.capture) }
+                capture.openSettings = { show(.capture) }
             }
+    }
+
+    /// Also tells that Keep or Revert waits in the menu, should it close during a color change, and that a
+    /// capture went wrong, which a muted Mac wouldn't beep about.
+    private var symbol: String {
+        if monitors.hasPendingColorChange { return "clock.arrow.circlepath" }
+        if capture.failure != nil { return "exclamationmark.triangle" }
+        return "rectangle.on.rectangle.angled"
     }
 }

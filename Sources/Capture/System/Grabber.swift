@@ -1,14 +1,58 @@
-import CoreGraphics
+import AppKit
 import ScreenCaptureKit
 
 /// Every pixel of each screen, as it is the moment the shortcut is pressed: the overlay shows
 /// it frozen, marks are drawn on it, and the capture is cut from it.
-enum Grabber {
-    /// The screens of `displays` that could be read; at least one, or it throws.
-    static func freeze(_ displays: [CGDirectDisplayID]) async throws -> [FrozenScreen] {
+///
+/// The displays ScreenCaptureKit lists are kept from one capture to the next: listing them
+/// also lists every window, a round trip a press can do without. A display change forgets them.
+@MainActor
+final class Grabber {
+    /// Each read only in the child task that freezes it.
+    private var displays: [Unchecked<SCDisplay>]?
+    private var observer: (any NSObjectProtocol)?
+
+    init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.displays = nil }
+        }
+    }
+
+    isolated deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    /// The screens of `ids` that could be read; at least one, or it throws.
+    func freeze(_ ids: [CGDirectDisplayID]) async throws -> [FrozenScreen] {
+        let start = ContinuousClock.now
+        let wasKept = displays != nil
+        var screens = await Self.freeze(ids, among: try await known())
+        // Kept from before, and no longer what macOS has: listed again, once.
+        if screens.count < ids.count, wasKept {
+            displays = nil
+            screens = await Self.freeze(ids, among: try await known())
+        }
+        guard !screens.isEmpty else { throw GrabError.noImage }
+        let elapsed = Int((start.duration(to: .now) / .milliseconds(1)).rounded())
+        Log.capture.info("Froze \(screens.count) of \(ids.count) displays in \(elapsed) ms")
+        return screens
+    }
+
+    private func known() async throws -> [Unchecked<SCDisplay>] {
+        if let displays { return displays }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        let targets = content.displays.filter { displays.contains($0.displayID) }.map(Unchecked.init)
-        let screens = await withTaskGroup(of: FrozenScreen?.self) { group in
+        let known = content.displays.map(Unchecked.init)
+        displays = known
+        return known
+    }
+
+    private nonisolated static func freeze(
+        _ ids: [CGDirectDisplayID], among displays: [Unchecked<SCDisplay>]
+    ) async -> [FrozenScreen] {
+        let targets = displays.filter { ids.contains($0.value.displayID) }
+        return await withTaskGroup(of: FrozenScreen?.self) { group in
             for target in targets {
                 group.addTask { await freeze(target.value) }
             }
@@ -16,11 +60,9 @@ enum Grabber {
             for await screen in group { if let screen { screens.append(screen) } }
             return screens
         }
-        guard !screens.isEmpty else { throw GrabError.noImage }
-        return screens
     }
 
-    private static func freeze(_ display: SCDisplay) async -> FrozenScreen? {
+    private nonisolated static func freeze(_ display: SCDisplay) async -> FrozenScreen? {
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let scale = CGFloat(filter.pointPixelScale)
         let configuration = SCScreenshotConfiguration()
@@ -32,17 +74,21 @@ enum Grabber {
         do {
             let output = try await SCScreenshotManager.captureScreenshot(
                 contentFilter: filter, configuration: configuration)
-            guard let image = output.sdrImage else { return nil }
+            guard let image = output.sdrImage else {
+                Log.capture.error("Display \(display.displayID) not frozen: no image")
+                return nil
+            }
             return FrozenScreen(
                 display: display.displayID, image: image,
                 size: CGSize(width: display.width, height: display.height))
         } catch {
-            Log.screenshot.error("Display \(display.displayID) not frozen: \(String(describing: error), privacy: .public)")
+            Log.capture.error("Display \(display.displayID) not frozen: \(Log.describe(error), privacy: .public)")
             return nil
         }
     }
 
-    /// Carries an `SCDisplay` into its child task, read there alone.
+    /// Carries an `SCDisplay` into the child task that reads it. Kept between captures, never
+    /// read anywhere else.
     private struct Unchecked<Value>: @unchecked Sendable {
         let value: Value
     }

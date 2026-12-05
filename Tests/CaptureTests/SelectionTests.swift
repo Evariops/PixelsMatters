@@ -49,6 +49,14 @@ struct SelectionTests {
         #expect(Selection(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 50, y: 50), in: screen, scale: 0) == nil)
     }
 
+    @Test("a selection tiny both ways is a slip; a thin strip is not")
+    func slip() throws {
+        let tiny = try #require(Selection(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 15, y: 14), in: screen, scale: 2))
+        #expect(tiny.isSlip)
+        let strip = try #require(Selection(from: CGPoint(x: 10, y: 10), to: CGPoint(x: 300, y: 14), in: screen, scale: 2))
+        #expect(!strip.isSlip)
+    }
+
     @Test("a press becomes a drag past the threshold, either way")
     func dragThreshold() {
         let start = CGPoint(x: 100, y: 100)

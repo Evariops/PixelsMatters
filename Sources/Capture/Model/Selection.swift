@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// The area a drag covers on one screen, as captured: in the screen's points from its top-left
-/// corner (ScreenCaptureKit's `sourceRect`), edges on the pixel grid, inside the screen.
+/// corner, edges on the pixel grid, inside the screen.
 struct Selection: Equatable, Sendable {
     let rect: CGRect
     /// Pixels per point on that screen.
@@ -10,6 +10,10 @@ struct Selection: Equatable, Sendable {
     /// How far the pointer must travel before a press becomes a drag, in points: less is a
     /// click, which selects nothing.
     static let dragThreshold: CGFloat = 3
+
+    /// Below this on both sides, in points, a selection is taken for a slip of the pointer when
+    /// marks are on the screen: capturing it would throw them away.
+    static let slipSize: CGFloat = 8
 
     /// The rectangle between `start` and `end`, whichever way the drag went, clamped to a
     /// screen of `size` points and snapped outward to whole pixels. Nil when it is narrower
@@ -30,6 +34,9 @@ struct Selection: Equatable, Sendable {
 
     var pixelWidth: Int { Int((rect.width * scale).rounded()) }
     var pixelHeight: Int { Int((rect.height * scale).rounded()) }
+
+    /// Too small to be meant, should marks be lost with it.
+    var isSlip: Bool { max(rect.width, rect.height) < Self.slipSize }
 
     /// Whether the pointer went far enough from where it was pressed to start a selection.
     static func isDrag(from start: CGPoint, to end: CGPoint) -> Bool {

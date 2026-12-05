@@ -8,6 +8,8 @@ import SwiftUI
 package struct CaptureSettingsPage: View {
     @Bindable var capture: ScreenCapture
     @Environment(\.appearsActive) private var appearsActive
+    /// The folder just chosen can't be written: kept out.
+    @State private var refusedFolder: String?
 
     package init(capture: ScreenCapture) {
         self.capture = capture
@@ -18,11 +20,17 @@ package struct CaptureSettingsPage: View {
             PageHeader(
                 icon: "camera.viewfinder", title: "Capture",
                 subtitle: "An area of the screen, saved and copied", isOn: $capture.isEnabled)
+            if let failure = capture.failure {
+                Label(failure.detail, systemImage: "exclamationmark.triangle")
+                    .font(.sans(11.5))
+                    .foregroundStyle(Palette.amber)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             SettingGroup("Shortcut") {
                 SettingRow("Capture an area", note: "The screen freezes: mark it up if you like, then drag over the area") {
                     ShortcutRecorder(
                         shortcut: $capture.shortcut, isSuspended: $capture.isRecordingShortcut,
-                        isShared: capture.shortcutShared)
+                        isShared: capture.shortcutShared, isUnavailable: capture.shortcutUnavailable)
                 }
             }
             .disabled(!capture.isEnabled)
@@ -36,8 +44,8 @@ package struct CaptureSettingsPage: View {
                             .buttonStyle(.flat)
                     }
                 }
-                if let failure = capture.failure {
-                    Text(failure)
+                if let refusedFolder {
+                    Text("PixelsMatters can't write in \(refusedFolder): choose another folder.")
                         .font(.sans(11.5))
                         .foregroundStyle(Palette.amber)
                         .fixedSize(horizontal: false, vertical: true)
@@ -49,7 +57,7 @@ package struct CaptureSettingsPage: View {
                     isGranted: capture.hasScreenRecording
                 ) { capture.requestScreenRecording() }
             }
-            Text("Each capture is also copied to the clipboard, ready to paste. Nothing leaves your Mac.")
+            Text("Each capture is also copied to the clipboard, ready to paste. PixelsMatters never sends it anywhere.")
                 .font(.sans(11.5))
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -57,7 +65,7 @@ package struct CaptureSettingsPage: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: appearsActive, initial: true) { _, active in
-            if active { capture.refreshPermissions() }
+            if active { capture.refresh() }
         }
     }
 
@@ -73,9 +81,17 @@ package struct CaptureSettingsPage: View {
         panel.directoryURL = FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
             ? folder : folder.deletingLastPathComponent()
         let capture = self.capture
+        let refused = $refusedFolder
         panel.begin { response in
             MainActor.assumeIsolated {
-                if response == .OK, let url = panel.url { capture.setFolder(url) }
+                guard response == .OK, let url = panel.url else { return }
+                // Found out now rather than at the next capture.
+                guard FileManager.default.isWritableFile(atPath: url.path(percentEncoded: false)) else {
+                    refused.wrappedValue = url.lastPathComponent
+                    return
+                }
+                refused.wrappedValue = nil
+                capture.setFolder(url)
             }
         }
     }

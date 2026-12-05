@@ -57,10 +57,21 @@ package enum KeyLabel {
         return nil
     }
 
+    /// What `code` types, lowercased, on the Latin layout macOS falls back on for shortcuts when
+    /// the one in use isn't Latin (Russian, Greek…): on the same physical key, the letter
+    /// shortcuts expect.
+    package static func latinCharacter(for code: UInt16) -> Character? {
+        guard let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+        return typed(by: code, in: source)?.lowercased().first
+    }
+
     private static func typed(by code: UInt16, shift: Bool = false) -> String? {
-        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
-            let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
-        else { return nil }
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+        return typed(by: code, shift: shift, in: source)
+    }
+
+    private static func typed(by code: UInt16, shift: Bool = false, in source: TISInputSource) -> String? {
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
         let layout = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
         // UCKeyTranslate takes the Carbon modifier bits shifted down by 8.
         let modifiers = shift ? UInt32(shiftKey >> 8) & 0xFF : 0

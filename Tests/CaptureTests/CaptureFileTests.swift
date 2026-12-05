@@ -30,6 +30,9 @@ struct CaptureFileTests {
         #expect(second.lastPathComponent == "Capture 2026-12-05 at 21.52.03 (2).png")
         #expect(try Data(contentsOf: first) == Data([1]))
         #expect(try Data(contentsOf: second) == Data([2]))
+        // Nothing written aside is left in the folder, hidden or not.
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        #expect(names.sorted() == [first.lastPathComponent, second.lastPathComponent].sorted())
     }
 
     @Test("a folder that can't be written throws")

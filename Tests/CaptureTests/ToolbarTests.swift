@@ -26,6 +26,12 @@ struct ToolbarTests {
         #expect(origin.y == 30)
     }
 
+    @Test("without the icon, centered near the bottom of the screen")
+    func withoutIcon() {
+        let origin = CaptureOverlay.toolbarOrigin(atBottomOf: CGSize(width: 1728, height: 1117), size: size)
+        #expect(origin == CGPoint(x: 760, y: 1117 - 36 - 28))
+    }
+
     @Test("on a screen away from the origin, from that screen's top-left corner")
     func secondScreen() {
         // Left of the main screen, and higher up.

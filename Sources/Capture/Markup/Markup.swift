@@ -8,10 +8,12 @@ enum Markup {
     /// A highlighter's yellow, see-through so the text under it stays readable, on light and
     /// dark screens alike.
     static let marker = CGColor(srgbRed: 1, green: 0.839, blue: 0.039, alpha: 0.4)
+    /// Where a blur couldn't be made: opaque, so that what it covers stays hidden.
+    static let blurFallback = CGColor(gray: 0.5, alpha: 1)
     static var font: NSFont { .systemFont(ofSize: 20, weight: .bold) }
     /// The arrow's shaft at its widest, in points.
     static let shaftWidth: CGFloat = 4
-    /// How strongly blurred areas are, in points: text under it can't be read.
+    /// The least a blur mark blurs, in points; larger marks blur more (`Blur.radius`).
     static let blurRadius: CGFloat = 10
     /// Room around a mark for its shadow, in points.
     static let shadowMargin: CGFloat = 4
@@ -55,16 +57,13 @@ enum Markup {
     }
 
     /// Draws `annotation` in `context`, whose user space is the screen's points from its
-    /// top-left corner, y down, at `pixelScale` pixels per point. `blurred`: the whole screen,
-    /// blurred, for blur marks.
-    static func draw(
-        _ annotation: Annotation, in context: CGContext, pixelScale: CGFloat, screen: CGSize, blurred: CGImage?
-    ) {
+    /// top-left corner, y down, at the screen's scale.
+    static func draw(_ annotation: Annotation, in context: CGContext, screen: FrozenScreen) {
         context.saveGState()
         defer { context.restoreGState() }
         switch annotation {
         case let .arrow(from, to):
-            shadow(context, pixelScale)
+            shadow(context, screen.scale)
             context.addPath(arrowPath(from: from, to: to))
             context.setFillColor(ink)
             context.fillPath()
@@ -72,16 +71,25 @@ enum Markup {
             context.setFillColor(marker)
             context.fill(rect)
         case let .blur(rect):
-            guard let blurred else { return }
-            context.clip(to: rect)
-            drawUpright(blurred, in: CGRect(origin: .zero, size: screen), context: context)
+            drawBlur(Blur.patch(of: screen, in: rect), in: rect, context: context)
         case let .text(string, origin):
-            shadow(context, pixelScale)
+            shadow(context, screen.scale)
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
             NSAttributedString(string: string, attributes: textAttributes).draw(at: origin)
             NSGraphicsContext.restoreGraphicsState()
         }
+    }
+
+    /// The blurred pixels of a blur mark, or, without them, an opaque gray: what the mark covers
+    /// is hidden either way.
+    static func drawBlur(_ patch: CGImage?, in rect: CGRect, context: CGContext) {
+        guard let patch else {
+            context.setFillColor(blurFallback)
+            context.fill(rect)
+            return
+        }
+        drawUpright(patch, in: rect, context: context)
     }
 
     /// An image the right way up in a context whose y axis points down.

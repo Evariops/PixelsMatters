@@ -26,7 +26,7 @@ enum BackgroundCursor {
         let status = setProperty(
             connection, connection, "SetsCursorInBackground" as CFString,
             (allowed ? kCFBooleanTrue : kCFBooleanFalse) as CFTypeRef)
-        if status != 0 { Log.screenshot.debug("Background cursor: \(status)") }
+        if status != 0 { Log.capture.debug("Background cursor: \(status)") }
     }
 }
 

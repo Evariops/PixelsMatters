@@ -40,7 +40,7 @@ struct MenuView: View {
         .onChange(of: isOpen) { _, open in
             if open {
                 switcher.refreshPermissions()
-                capture.refreshPermissions()
+                capture.refresh()
             }
         }
     }
@@ -82,6 +82,12 @@ private struct Footer: View {
                     switcher.refreshPermissions()
                 }
             }
+            // Until a capture goes right: one that wasn't saved must not pass for one that was.
+            if let failure = capture.failure {
+                Notice(
+                    icon: "exclamationmark.triangle", text: failure.summary, help: failure.detail, button: "Show"
+                ) { capture.openSettings() }
+            }
             HStack(spacing: 0) {
                 Spacer()
                 FooterButtons()
@@ -107,12 +113,14 @@ private struct Footer: View {
     }
 }
 
-/// A permission the app is missing, with the button that asks for it.
+/// Something the app needs attended to, with the button that sees to it: a permission it is missing, a
+/// capture that went wrong.
 private struct Notice: View {
     let icon: String
     let text: String
     let help: String
-    let allow: () -> Void
+    var button = "Allow"
+    let action: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
@@ -122,7 +130,7 @@ private struct Notice: View {
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Button("Allow", action: allow)
+            Button(button, action: action)
                 .buttonStyle(.flat)
                 .help(help)
         }

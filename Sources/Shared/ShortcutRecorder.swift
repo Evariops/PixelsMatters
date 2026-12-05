@@ -11,15 +11,18 @@ package struct ShortcutRecorder: View {
     @Binding var isSuspended: Bool
     /// Another app registered the shortcut too.
     let isShared: Bool
+    /// It couldn't be registered at all: another shortcut of this app holds it.
+    let isUnavailable: Bool
 
     @Environment(\.appearsActive) private var appearsActive
     @State private var monitor: Any?
     @State private var hint: String?
 
-    package init(shortcut: Binding<Hotkey>, isSuspended: Binding<Bool>, isShared: Bool) {
+    package init(shortcut: Binding<Hotkey>, isSuspended: Binding<Bool>, isShared: Bool, isUnavailable: Bool = false) {
         _shortcut = shortcut
         _isSuspended = isSuspended
         self.isShared = isShared
+        self.isUnavailable = isUnavailable
     }
 
     package var body: some View {
@@ -43,6 +46,7 @@ package struct ShortcutRecorder: View {
         if isRecording { return nil }
         // macOS's own shortcut wins: this one would never fire.
         if SystemShortcuts.contains(shortcut) { return "Used by macOS" }
+        if isUnavailable { return "Already used in PixelsMatters" }
         return isShared ? "Used by another app" : nil
     }
 

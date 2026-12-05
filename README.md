@@ -35,7 +35,7 @@ It needs Screen Recording for the window titles and thumbnails, and Accessibilit
 - Press ⇧⌘2 (the shortcut can be changed in the settings): the screen freezes, with a small toolbar under PixelsMatters' icon in the menu bar.
 - Mark it up if you like: an arrow (A), a blur (B), some text (T) or a highlight (H). ⌘Z takes the last mark back.
 - Then drag over the area with the selection tool (S), the one in hand at first: only then is it captured, without the toolbar. Escape, a right click or the shortcut again cancels.
-- The image is copied to the clipboard, ready to paste, and saved as a PNG in `~/Pictures/Captures`, or the folder chosen in the settings.
+- The image is copied to the clipboard, ready to paste, and saved as a PNG in `~/Pictures/Captures`, or the folder chosen in the settings. Should one fail, the menu bar icon turns into a warning until the next one works.
 - It keeps every pixel of the screen and its colors, and pastes at the size it had on screen.
 - ⇧⌘4 stays macOS's. To use it here, first turn off macOS's own in System Settings › Keyboard › Keyboard Shortcuts › Screenshots.
 
