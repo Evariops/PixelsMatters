@@ -33,19 +33,21 @@ enum DisplayDetails {
                 signal.append(Row(label: "Also offers", value: others))
             }
         }
-        if let mode = display.currentColorMode {
-            let count = display.colorModes.count
+        if let mode = display.link.currentMode {
+            let count = display.link.modes.count
             signal.append(Row(label: "Color", value: count > 1 ? "\(mode.label) (\(count) modes)" : mode.label))
         }
-        signal.append(Row(label: "HDR", value: display.hdrSupported ? (display.hdrEnabled ? "On" : "Off") : "Not supported"))
+        signal.append(Row(label: "HDR", value: display.link.hdrSupported ? (display.link.hdrEnabled ? "On" : "Off") : "Not supported"))
         if let preset = display.activePreset {
             signal.append(Row(label: "Preset", value: preset.name))
         }
 
-        let control = [
-            Row(label: "Brightness", value: brightness(display.brightnessControl)),
-            Row(label: "Override", value: override(display.overrideStatus, plan: plan, isBuiltin: display.isBuiltin)),
-        ]
+        var control = [Row(label: "Brightness", value: brightness(display.brightness.control))]
+        if display.isMirror {
+            control.append(Row(label: "Mirroring", value: "Shows another display's picture"))
+        } else {
+            control.append(Row(label: "Override", value: override(display.overrideStatus, plan: plan, isBuiltin: display.isBuiltin)))
+        }
         // Vendor and product in hexadecimal, as in the override's path.
         var identity = [
             Row(label: "Vendor", value: String(display.vendorID, radix: 16)),

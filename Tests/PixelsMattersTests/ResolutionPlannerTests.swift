@@ -1,7 +1,8 @@
 import Testing
 @testable import PixelsMatters
 
-struct ResolutionPlannerTests {
+/// A class, so that each test numbers its modes from 1: Swift Testing makes one instance per test.
+final class ResolutionPlannerTests {
     // MARK: Real display
 
     @Test func lgUltraFine6KCoversRetinaToNative() throws {
@@ -208,11 +209,29 @@ struct ResolutionPlannerTests {
         #expect(ResolutionPlanner.plan(modes: [], current: nil) == .empty)
     }
 
-    private var nextID: Int32 { Int32.random(in: 1...Int32.max) }
+    /// A monitor that drops to 60 Hz for its dense modes: the notches keep aiming for the rate the user had.
+    @Test func goesBackToTheRateTheUserHad() throws {
+        let modes = [
+            mode(2560, 1440, scale: 2, refresh: 120, flags: 0x0200_0003),
+            mode(2560, 1440, scale: 2, refresh: 60, flags: 0x0200_0003),
+            mode(3008, 1692, scale: 2, refresh: 60),
+            mode(5120, 2880, scale: 1, refresh: 60, flags: 0x0200_0003),
+        ]
+        // At 3008 × 1692, which only runs at 60 Hz, after coming from 2560 × 1440 at 120 Hz.
+        let plan = ResolutionPlanner.plan(modes: modes, current: modes[2], preferredRefresh: 120)
+        let back = try #require(plan.steps.first { $0.width == 2560 })
+        #expect(modes[back.modeIndex].refreshRate == 120)
+        // Without a preference, the current rate wins, as before.
+        let sticky = ResolutionPlanner.plan(modes: modes, current: modes[2])
+        #expect(try modes[#require(sticky.steps.first { $0.width == 2560 }).modeIndex].refreshRate == 60)
+    }
+
+    private var lastID: Int32 = 0
 
     private func mode(_ width: Int, _ height: Int, scale: Int, refresh: Double = 60, flags: UInt32 = 3) -> ModeInfo {
-        ModeInfo(
-            id: nextID, width: width, height: height, pixelWidth: width * scale, pixelHeight: height * scale,
+        lastID += 1
+        return ModeInfo(
+            id: lastID, width: width, height: height, pixelWidth: width * scale, pixelHeight: height * scale,
             refreshRate: refresh, ioFlags: flags, isUsable: true
         )
     }

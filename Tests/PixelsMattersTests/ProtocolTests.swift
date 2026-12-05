@@ -50,6 +50,13 @@ struct DDCPacketTests {
         #expect(DDCPacket.parseReply(reply, code: 0x10) == .noData)
     }
 
+    /// A well-formed reply with result code 1: the monitor has no such feature, which is not silence.
+    @Test func unsupportedFeatureIsAnAnswer() {
+        var reply: [UInt8] = [0x6E, 0x88, 0x02, 0x01, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+        reply[10] = reply[0..<10].reduce(0x50, ^)
+        #expect(DDCPacket.parseReply(reply, code: 0x10) == .unsupported)
+    }
+
     @Test func rejectsCorruptedOrUnexpectedReplies() {
         var corrupted: [UInt8] = [0x6E, 0x88, 0x02, 0x00, 0x10, 0x00, 0x00, 0x64, 0x00, 0x31, 0xF1]
         corrupted[9] = 0x32

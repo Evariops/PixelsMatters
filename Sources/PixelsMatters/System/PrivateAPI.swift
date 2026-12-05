@@ -25,9 +25,16 @@ enum PrivateAPI {
     static let verifiedMajorVersions = 27...27
     static let isVerifiedSystem = verifiedMajorVersions.contains(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
 
-    /// For calls that fill a raw buffer or take a structure in registers: a changed signature there corrupts memory
-    /// instead of failing. They are only resolved on a verified macOS; elsewhere their feature is hidden, as if the
-    /// symbol were missing.
+    /// For the link mode calls: they fill a buffer of undocumented records and take one in registers, so a changed
+    /// signature corrupts memory instead of failing, and no other app is known to call them. They are only resolved
+    /// on a verified macOS; elsewhere their feature is hidden, as if the symbol were missing.
+    ///
+    /// Some other calls below fill buffers too, at lower risk: DisplayServicesGetBrightness and IOAVServiceReadI2C,
+    /// which MonitorControl and m1ddc also call (a change would be widely noticed), and SLSGetCurrentDisplayMode,
+    /// which writes a single Int32. They stay on everywhere.
+    ///
+    /// Only the major version is checked: requiring each minor update to be verified would hide the color menu
+    /// after every point release, for signatures that change, if ever, with a major one.
     private static func resolveVerified<T>(_ handle: UnsafeMutableRawPointer?, _ name: String, as type: T.Type) -> T? {
         isVerifiedSystem ? resolve(handle, name, as: type) : nil
     }

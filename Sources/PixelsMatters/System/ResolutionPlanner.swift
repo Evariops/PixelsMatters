@@ -109,7 +109,10 @@ enum Sharpness: Sendable {
 /// accepts, then 1x modes up to native. BetterDisplay spends half of its slider below 100%; here nothing
 /// below 100% is listed.
 enum ResolutionPlanner {
-    static func plan(modes: [ModeInfo], current: ModeInfo?) -> ResolutionPlan {
+    /// `preferredRefresh` is the rate each notch aims for, the current one by default. A display that drops to
+    /// 60 Hz for a dense mode only offers 60 Hz there; the caller keeps asking for 120 Hz, so that the next
+    /// notch goes back up.
+    static func plan(modes: [ModeInfo], current: ModeInfo?, preferredRefresh: Double? = nil) -> ResolutionPlan {
         let usable = modes.enumerated().filter { $0.element.isUsable && $0.element.width > 0 && $0.element.height > 0 }
         guard !usable.isEmpty else { return .empty }
 
@@ -131,7 +134,7 @@ enum ResolutionPlanner {
         let hasHiDPI = sameAspect.contains { $0.element.isHiDPI }
         let referenceWidth = hasHiDPI ? nativeWidth / 2 : nativeWidth
         let maxHiDPIWidth = sameAspect.filter { $0.element.isHiDPI }.map(\.element.width).max() ?? 0
-        let preferredRefresh = current?.refreshRate
+        let preferredRefresh = preferredRefresh ?? current?.refreshRate
 
         struct SizeKey: Hashable { let width: Int; let height: Int }
         let groups = Dictionary(grouping: sameAspect) { SizeKey(width: $0.element.width, height: $0.element.height) }
@@ -210,7 +213,7 @@ enum ResolutionPlanner {
         return merged
     }
 
-    /// The mode at the current refresh rate (the closest one, so that 60 Hz does not land on 59.94), else the fastest.
+    /// The mode at the preferred refresh rate (the closest one, so that 60 Hz does not land on 59.94), else the fastest.
     private static func bestRefresh(
         in pool: [(offset: Int, element: ModeInfo)], preferred: Double?
     ) -> (offset: Int, element: ModeInfo)? {

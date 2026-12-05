@@ -1,7 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// `PixelsMatters --dump`: prints what the app sees for each display, without changing anything.
+/// `PixelsMatters --dump`: prints what the app sees for each display, without changing anything. The decisions
+/// are the controller's own (`BrightnessControl`, `ResolutionOverride.status`), from a single look.
 enum Diagnostics {
     static func dump() {
         if !PrivateAPI.isVerifiedSystem {
@@ -9,24 +10,29 @@ enum Diagnostics {
             print("macOS \(version): link mode calls were only checked on macOS \(PrivateAPI.verifiedMajorVersions), color modes and the brightness HUD are off.\n")
         }
         let channels = DDCDiscovery.servicesByFramebuffer()
-        for id in Displays.activeIDs() {
+        for id in Displays.controllableIDs() {
             let main = CGDisplayIsMain(id) != 0 ? " · main" : ""
-            print("\(Displays.name(of: id)) (id \(id))\(main)")
+            let mirror = Displays.isMirroring(id) ? " · mirror" : ""
+            print("\(Displays.name(of: id)) (id \(id))\(main)\(mirror)")
 
-            let fallback = SoftwareDimming.canDim(id) ? "software dimming" : "no control"
+            let isBuiltin = CGDisplayIsBuiltin(id) != 0
+            let presets = DisplayPresets.list(for: id)
+            let fallback = BrightnessControl.fallback(isBuiltin: isBuiltin, hasPresets: !presets.isEmpty, canDim: SoftwareDimming.canDim(id))
             if let level = DisplayServicesBrightness.level(of: id) {
-                print("  Brightness  DisplayServices, \(percent(level))")
-            } else if let channel = DDCDiscovery.framebufferPath(of: id).flatMap({ channels[$0] }) {
-                switch channel.readBlocking(DDCPacket.brightness) {
-                case let .value(current, maximum):
-                    print("  Brightness  DDC, \(current)/\(maximum)")
-                case .noData:
-                    print("  Brightness  DDC, write-only (the display does not report its level)")
-                case .noResponse:
-                    print("  Brightness  no DDC answer: \(fallback)")
+                print("  Brightness  \(DisplayDetails.brightness(.displayServices)), \(percent(level))")
+            } else if !isBuiltin, let channel = DDCDiscovery.framebufferPath(of: id).flatMap({ channels[$0] }) {
+                let reading = channel.readBlocking(DDCPacket.brightness)
+                let control = BrightnessControl.afterProbe(reading, current: fallback, learnedMaximum: nil) ?? fallback
+                let answer = switch reading {
+                case let .value(current, maximum): "\(current)/\(maximum)"
+                // Busy monitors answer with a null message too: the app keeps a monitor that reported its level once.
+                case .noData: "null reply"
+                case .unsupported: "no brightness feature"
+                case .noResponse: "no DDC answer"
                 }
+                print("  Brightness  \(DisplayDetails.brightness(control)) (\(answer))")
             } else {
-                print("  Brightness  \(fallback)")
+                print("  Brightness  \(DisplayDetails.brightness(fallback))")
             }
 
             let modes = Displays.modes(of: id).map(ModeInfo.init)
@@ -42,7 +48,6 @@ enum Diagnostics {
                 let rates = RefreshRates.available(in: modes, for: currentMode).map(RefreshRates.label)
                 print("  Refresh     \(RefreshRates.label(currentMode.refreshRate)) (available: \(rates.joined(separator: ", ")))")
             }
-            let presets = DisplayPresets.list(for: id)
             if !presets.isEmpty {
                 let active = DisplayPresets.activeIndex(of: id)
                 print("  Preset      " + presets.map { $0.index == active ? "[\($0.name)]" : $0.name }.joined(separator: ", "))

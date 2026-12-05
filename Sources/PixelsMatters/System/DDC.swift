@@ -25,8 +25,13 @@ enum DDCPacket {
     static func parseReply(_ reply: [UInt8], code: UInt8) -> DDCReading {
         guard reply.count == 11 else { return .noResponse }
         if isNullMessage(reply) { return .noData }
-        guard reply[0..<10].reduce(0x50, ^) == reply[10],
-              reply[2] == 0x02, reply[3] == 0x00, reply[4] == code else { return .noResponse }
+        guard reply[0..<10].reduce(0x50, ^) == reply[10], reply[2] == 0x02, reply[4] == code else { return .noResponse }
+        switch reply[3] {
+        case 0x00: break
+        // A well-formed answer: the monitor does not have this feature.
+        case 0x01: return .unsupported
+        default: return .noResponse
+        }
         let maximum = UInt16(reply[6]) << 8 | UInt16(reply[7])
         let current = UInt16(reply[8]) << 8 | UInt16(reply[9])
         guard maximum > 0 else { return .noData }
@@ -49,13 +54,24 @@ enum DDCReading: Equatable, Sendable {
     case value(current: UInt16, maximum: UInt16)
     /// The monitor answered, without the value.
     case noData
+    /// The monitor answered that it does not have the feature.
+    case unsupported
     case noResponse
+}
+
+/// What the brightness logic needs from a DDC channel, so that tests can stand in for a monitor.
+protocol DDCLink: AnyObject, Sendable {
+    /// Registry entry of the service: a new one appears each time the display is plugged in.
+    var entryID: UInt64 { get }
+    func read(_ code: UInt8) async -> DDCReading
+    /// `failed` runs on the main actor when the display refused the write: the service may be gone.
+    func write(_ code: UInt8, value: UInt16, failed: @escaping @MainActor @Sendable () -> Void)
 }
 
 /// A DDC/CI channel to one external display. I2C traffic is slow (tens of ms) and blocking,
 /// so it runs on a private serial queue; consecutive writes of the same feature are coalesced.
-final class DDCChannel: @unchecked Sendable {
-    /// Registry entry of the DCPAVServiceProxy: a new one appears each time the display is plugged in.
+final class DDCChannel: DDCLink, @unchecked Sendable {
+    /// Registry entry of the DCPAVServiceProxy.
     let entryID: UInt64
     private let service: CFTypeRef
     private let queue = DispatchQueue(label: "PixelsMatters.ddc", qos: .userInitiated)
@@ -78,7 +94,6 @@ final class DDCChannel: @unchecked Sendable {
     }
 
     /// Queues a write; when the user drags a slider, only the latest value reaches the display.
-    /// `failed` runs on the main actor when the display refused it: the service may be gone.
     func write(_ code: UInt8, value: UInt16, failed: @escaping @MainActor @Sendable () -> Void = {}) {
         lock.withLock { pendingWrites[code] = value }
         queue.async {
@@ -99,9 +114,12 @@ final class DDCChannel: @unchecked Sendable {
                 usleep(50_000)
                 var reply = [UInt8](repeating: 0, count: 11)
                 if read(service, 0x37, 0x51, &reply, UInt32(reply.count)) == kIOReturnSuccess {
-                    let reading = DDCPacket.parseReply(reply, code: code)
-                    if case .value = reading { return reading }
-                    if reading == .noData { best = .noData }
+                    switch DDCPacket.parseReply(reply, code: code) {
+                    case let .value(current, maximum): return .value(current: current, maximum: maximum)
+                    case .unsupported: return .unsupported
+                    case .noData: best = .noData
+                    case .noResponse: break
+                    }
                 }
             }
             usleep(20_000)
@@ -127,6 +145,7 @@ final class DDCChannel: @unchecked Sendable {
 }
 
 enum DDCDiscovery {
+    static let serviceClass = "DCPAVServiceProxy"
     private static let framebufferClasses: Set<String> = ["IOMobileFramebufferShim", "AppleCLCD2", "IOMobileFramebuffer"]
 
     /// External AV services keyed by the registry path of their framebuffer. In registry order,
@@ -140,24 +159,30 @@ enum DDCDiscovery {
         }
         defer { IOObjectRelease(iterator) }
 
+        // The walk runs while displays come and go: when the registry changes under it, start over.
         var channels: [String: DDCChannel] = [:]
-        var lastFramebuffer: String?
-        while case let entry = IOIteratorNext(iterator), entry != 0 {
-            defer { IOObjectRelease(entry) }
-            let className = Self.className(of: entry)
-            if framebufferClasses.contains(className) {
-                lastFramebuffer = path(of: entry)
-            } else if className == "DCPAVServiceProxy", let framebuffer = lastFramebuffer, channels[framebuffer] == nil,
-                      IORegistryEntryCreateCFProperty(entry, "Location" as CFString, kCFAllocatorDefault, 0)?
-                          .takeRetainedValue() as? String == "External" {
-                var entryID: UInt64 = 0
-                IORegistryEntryGetRegistryEntryID(entry, &entryID)
-                if let reused = existing.first(where: { $0.entryID == entryID }) {
-                    channels[framebuffer] = reused
-                } else if let service = create(kCFAllocatorDefault, entry)?.takeRetainedValue() {
-                    channels[framebuffer] = DDCChannel(service: service, entryID: entryID)
+        for _ in 0..<3 {
+            channels = [:]
+            var lastFramebuffer: String?
+            while case let entry = IOIteratorNext(iterator), entry != 0 {
+                defer { IOObjectRelease(entry) }
+                let className = Self.className(of: entry)
+                if framebufferClasses.contains(className) {
+                    lastFramebuffer = path(of: entry)
+                } else if className == serviceClass, let framebuffer = lastFramebuffer, channels[framebuffer] == nil,
+                          IORegistryEntryCreateCFProperty(entry, "Location" as CFString, kCFAllocatorDefault, 0)?
+                              .takeRetainedValue() as? String == "External" {
+                    var entryID: UInt64 = 0
+                    IORegistryEntryGetRegistryEntryID(entry, &entryID)
+                    if let reused = existing.first(where: { $0.entryID == entryID }) {
+                        channels[framebuffer] = reused
+                    } else if let service = create(kCFAllocatorDefault, entry)?.takeRetainedValue() {
+                        channels[framebuffer] = DDCChannel(service: service, entryID: entryID)
+                    }
                 }
             }
+            if IOIteratorIsValid(iterator) != 0 { break }
+            IOIteratorReset(iterator)
         }
         return channels
     }
@@ -182,5 +207,45 @@ enum DDCDiscovery {
 
     private static func string(from buffer: [CChar]) -> String {
         String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}
+
+/// Tells when an AV service appears or goes away. macOS registers a display's DDC service a moment after the
+/// display itself, and may replace it after a sleep without reconfiguring the displays.
+@MainActor
+final class AVServiceWatcher {
+    private let onChange: () -> Void
+    private var port: IONotificationPortRef?
+    private var iterators: [io_iterator_t] = []
+
+    /// The watcher lives as long as the app: its notifications are never removed.
+    init(onChange: @escaping () -> Void) {
+        self.onChange = onChange
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        self.port = port
+        CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port).takeUnretainedValue(), .commonModes)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for type in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var iterator: io_iterator_t = 0
+            guard IOServiceAddMatchingNotification(port, type, IOServiceMatching(DDCDiscovery.serviceClass), Self.callback, context, &iterator)
+                == KERN_SUCCESS else { continue }
+            // The services already there; draining the iterator arms the notification.
+            Self.drain(iterator)
+            iterators.append(iterator)
+        }
+    }
+
+    private static let callback: IOServiceMatchingCallback = { context, iterator in
+        drain(iterator)
+        guard let context else { return }
+        let watcher = Unmanaged<AVServiceWatcher>.fromOpaque(context).takeUnretainedValue()
+        // Delivered on the main run loop.
+        MainActor.assumeIsolated { watcher.onChange() }
+    }
+
+    private nonisolated static func drain(_ iterator: io_iterator_t) {
+        while case let entry = IOIteratorNext(iterator), entry != 0 {
+            IOObjectRelease(entry)
+        }
     }
 }

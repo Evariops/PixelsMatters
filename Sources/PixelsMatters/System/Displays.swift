@@ -4,6 +4,18 @@ import os
 
 /// Public CoreGraphics calls: enumeration, resolution and arrangement.
 enum Displays {
+    /// Displays the app can act on: the active ones, plus the secondaries of a hardware mirror set, which
+    /// `CGGetActiveDisplayList` leaves out although their brightness can still be set.
+    static func controllableIDs() -> [CGDirectDisplayID] {
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetOnlineDisplayList(count, &ids, &count) == .success else { return [] }
+        return ids.prefix(Int(count)).filter { id in
+            CGDisplayIsActive(id) != 0 || (CGDisplayIsInMirrorSet(id) != 0 && CGDisplayIsAsleep(id) == 0)
+        }
+    }
+
     static func activeIDs() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
@@ -12,12 +24,24 @@ enum Displays {
         return Array(ids.prefix(Int(count)))
     }
 
+    /// True for a display that shows another one's picture: only its brightness is its own.
+    static func isMirroring(_ display: CGDirectDisplayID) -> Bool {
+        CGDisplayMirrorsDisplay(display) != kCGNullDirectDisplay
+    }
+
     static func name(of display: CGDirectDisplayID) -> String {
         if CGDisplayIsBuiltin(display) != 0 { return "Built-in Display" }
         let screen = NSScreen.screens.first {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
         }
-        return screen?.localizedName ?? "Display \(display)"
+        // A mirror's secondary has no screen of its own: its EDID name, as CoreDisplay localizes it.
+        return screen?.localizedName ?? productName(of: display) ?? "Display \(display)"
+    }
+
+    private static func productName(of display: CGDirectDisplayID) -> String? {
+        guard let info = PrivateAPI.createInfoDictionary?(display)?.takeRetainedValue() as? [String: Any],
+              let names = info["DisplayProductName"] as? [String: String] else { return nil }
+        return names["en_US"] ?? names.values.sorted().first
     }
 
     /// Key for what is remembered per display: vendor, model and serial number. Many monitors report serial 0;
@@ -42,27 +66,38 @@ enum Displays {
         return (CGDisplayCopyAllDisplayModes(display, options) as? [CGDisplayMode]) ?? []
     }
 
-    @discardableResult
-    static func apply(_ mode: CGDisplayMode, to display: CGDirectDisplayID) -> Bool {
-        configure("Mode \(mode.width)×\(mode.height) at \(mode.refreshRate) Hz on display \(display)") {
-            CGConfigureDisplayWithDisplayMode($0, display, mode, nil)
-        }
+    /// A reconfiguration blocks until the displays settle, a second or more: it runs off the main thread,
+    /// which also serves the brightness keys' event tap.
+    @MainActor
+    static func apply(_ mode: CGDisplayMode, to display: CGDirectDisplayID) async -> Bool {
+        let handle = ModeHandle(mode: mode)
+        return await Task.detached(priority: .userInitiated) {
+            configure("Mode \(handle.mode.width)×\(handle.mode.height) at \(handle.mode.refreshRate) Hz on display \(display)") {
+                CGConfigureDisplayWithDisplayMode($0, display, handle.mode, nil)
+            }
+        }.value
     }
 
     /// The main display is the one at the origin of the global coordinate space:
     /// shift every display so that the chosen one lands on (0, 0).
-    @discardableResult
-    static func makeMain(_ display: CGDirectDisplayID) -> Bool {
-        let target = CGDisplayBounds(display).origin
-        guard target != .zero else { return true }
-        return configure("Main display \(display)") { config in
-            for id in activeIDs() where CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay {
-                let origin = CGDisplayBounds(id).origin
-                let error = CGConfigureDisplayOrigin(config, id, Int32(origin.x - target.x), Int32(origin.y - target.y))
-                guard error == .success else { return error }
+    static func makeMain(_ display: CGDirectDisplayID) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            let target = CGDisplayBounds(display).origin
+            guard target != .zero else { return true }
+            return configure("Main display \(display)") { config in
+                for id in activeIDs() where !isMirroring(id) {
+                    let origin = CGDisplayBounds(id).origin
+                    let error = CGConfigureDisplayOrigin(config, id, Int32(origin.x - target.x), Int32(origin.y - target.y))
+                    guard error == .success else { return error }
+                }
+                return .success
             }
-            return .success
-        }
+        }.value
+    }
+
+    /// CoreGraphics does not mark its immutable mode objects Sendable.
+    private struct ModeHandle: @unchecked Sendable {
+        let mode: CGDisplayMode
     }
 
     private static func configure(_ change: String, _ body: (CGDisplayConfigRef) -> CGError) -> Bool {
@@ -113,15 +148,41 @@ enum DisplayServicesBrightness {
     }
 }
 
-/// Last-resort dimming for displays without hardware control: scales the current gamma table,
+/// Last-resort dimming for displays without hardware control: scales the gamma table in place before dimming,
 /// which keeps any calibration. macOS restores the tables when the app quits.
 @MainActor
 enum SoftwareDimming {
     /// Below this, scaling the gamma leaves too little of the picture: most panels look switched off.
     static let minimum = 0.3
 
-    private typealias GammaTable = (red: [CGGammaValue], green: [CGGammaValue], blue: [CGGammaValue])
-    private static var originalTables: [CGDirectDisplayID: GammaTable] = [:]
+    struct GammaTable: Equatable {
+        var red: [CGGammaValue]
+        var green: [CGGammaValue]
+        var blue: [CGGammaValue]
+
+        func scaled(by factor: CGGammaValue) -> GammaTable {
+            GammaTable(red: red.map { $0 * factor }, green: green.map { $0 * factor }, blue: blue.map { $0 * factor })
+        }
+
+        /// Equal up to the rounding a round trip through the display may add. A table dimmed by more than 1%
+        /// differs by more than this from the one it came from.
+        func isClose(to other: GammaTable) -> Bool {
+            func close(_ a: [CGGammaValue], _ b: [CGGammaValue]) -> Bool {
+                a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 0.005 }
+            }
+            return close(red, other.red) && close(green, other.green) && close(blue, other.blue)
+        }
+    }
+
+    /// The table to scale: the one kept from before dimming while the display still shows ours, else the one in
+    /// place, which ColorSync put back (a reconfiguration, another profile, another display behind the same ID).
+    nonisolated static func original(current: GammaTable, kept: GammaTable?, applied: GammaTable?) -> GammaTable {
+        guard let kept, let applied, current.isClose(to: applied) else { return current }
+        return kept
+    }
+
+    private static var originals: [CGDirectDisplayID: GammaTable] = [:]
+    private static var applied: [CGDirectDisplayID: GammaTable] = [:]
 
     /// False for displays without a gamma table, such as virtual ones (Sidecar, AirPlay).
     nonisolated static func canDim(_ display: CGDirectDisplayID) -> Bool {
@@ -129,28 +190,20 @@ enum SoftwareDimming {
     }
 
     static func apply(_ level: Double, to display: CGDirectDisplayID) {
-        guard let table = originalTable(of: display) else { return }
+        guard let current = table(of: display) else { return }
+        let original = original(current: current, kept: originals[display], applied: applied[display])
         let factor = CGGammaValue(min(1, max(minimum, level)))
-        let red = table.red.map { $0 * factor }
-        let green = table.green.map { $0 * factor }
-        let blue = table.blue.map { $0 * factor }
-        let error = CGSetDisplayTransferByTable(display, UInt32(red.count), red, green, blue)
+        let dimmed = original.scaled(by: factor)
+        let error = CGSetDisplayTransferByTable(display, UInt32(dimmed.red.count), dimmed.red, dimmed.green, dimmed.blue)
         if error != .success {
             Log.display.error("Gamma dimming refused on display \(display): CGError \(error.rawValue)")
         }
-        // Back to full brightness: the next dimming starts from the table in place then, which follows a new
-        // color profile, or another display behind the same ID.
-        if factor == 1 { originalTables[display] = nil }
+        // Back to full brightness, the original is in place again: nothing to remember.
+        originals[display] = factor < 1 ? original : nil
+        applied[display] = factor < 1 ? dimmed : nil
     }
 
-    /// The display went away.
-    static func forget(_ display: CGDirectDisplayID) {
-        originalTables[display] = nil
-    }
-
-    /// Captured before any dimming, so that re-applying after a reconfiguration never compounds.
-    private static func originalTable(of display: CGDirectDisplayID) -> GammaTable? {
-        if let table = originalTables[display] { return table }
+    private static func table(of display: CGDirectDisplayID) -> GammaTable? {
         let capacity = CGDisplayGammaTableCapacity(display)
         guard capacity > 0 else { return nil }
         var red = [CGGammaValue](repeating: 0, count: Int(capacity))
@@ -158,8 +211,6 @@ enum SoftwareDimming {
         var blue = red
         var count: UInt32 = 0
         guard CGGetDisplayTransferByTable(display, capacity, &red, &green, &blue, &count) == .success, count > 0 else { return nil }
-        let table = (Array(red.prefix(Int(count))), Array(green.prefix(Int(count))), Array(blue.prefix(Int(count))))
-        originalTables[display] = table
-        return table
+        return GammaTable(red: Array(red.prefix(Int(count))), green: Array(green.prefix(Int(count))), blue: Array(blue.prefix(Int(count))))
     }
 }

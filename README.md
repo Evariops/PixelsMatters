@@ -37,7 +37,8 @@ Each install asks for administrator approval, and the file stays root's. To undo
 ## Good to know
 
 - The brightness keys need Accessibility access; the app asks for it only when an external monitor needs it. Without `make identity`, the app is signed ad hoc and macOS forgets that access after each rebuild, while still showing it as granted: remove PixelsMatters from the Accessibility list (or `tccutil reset Accessibility com.evariops.pixelsmatters`), then allow it again.
-- Some monitors only take DDC writes. The LG UltraFine 6K answers a brightness read only right after a write, so PixelsMatters drives it write-only and remembers the last level.
+- Some monitors rarely or never report their brightness over DDC (the LG UltraFine 6K answers now and then): PixelsMatters remembers the last level it set.
+- In a mirror set, the mirroring display only offers its brightness: its picture is the main one's.
 - Don't run BetterDisplay at the same time: both apps would fight over brightness, and BetterDisplay may rewrite the resolution overrides.
 - The private APIs it relies on (SkyLight, DisplayServices, IOAVService, OSD) are loaded at runtime. If a macOS update removes one, only that feature goes away.
 - The link mode calls and the brightness HUD pass raw structures, so they only run on the macOS version they were checked on (27). On another version, the color chip and the HUD stay hidden until `PrivateAPI.verifiedMajorVersions` is checked and bumped.

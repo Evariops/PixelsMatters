@@ -10,11 +10,17 @@ struct DisplayCard: View {
             header
             VStack(alignment: .leading, spacing: 6) {
                 BrightnessRow(display: display)
-                ResolutionRow(display: display)
-                OverrideRow(display: display)
-                OptionsRow(display: display)
-                if let pending = display.pendingColorChange {
-                    ColorConfirmation(display: display, pending: pending)
+                // A mirror shows its primary's picture: only the brightness is its own.
+                if !display.isMirror {
+                    ResolutionRow(display: display)
+                    OverrideRow(display: display)
+                    OptionsRow(display: display)
+                    if let pending = display.link.pending {
+                        ColorConfirmation(display: display, pending: pending)
+                    }
+                }
+                if let error = display.actionError {
+                    ErrorRow(message: error)
                 }
             }
         }
@@ -35,7 +41,7 @@ struct DisplayCard: View {
                 }
             }
             Spacer(minLength: 8)
-            if showsMainControl {
+            if showsMainControl, !display.isMirror {
                 // On for the main display; on the others, a click makes it main.
                 Button("Main") {
                     if !display.isMain { makeMain() }
@@ -54,33 +60,40 @@ struct DisplayCard: View {
 private struct BrightnessRow: View {
     let display: DisplayController
 
+    private var brightness: BrightnessController { display.brightness }
+
     var body: some View {
-        ControlRow(icon: display.brightness < 0.5 ? "sun.min" : "sun.max", value: value) {
+        ControlRow(icon: brightness.level < 0.5 ? "sun.min" : "sun.max", value: value) {
             // The slider spans what the display can do: from 30% in software, from (nearly) 0 in hardware.
             GlassSlider(
                 value: Binding(
-                    get: { (display.brightness - lowest) / (1 - lowest) },
-                    set: { display.setBrightness(lowest + $0 * (1 - lowest)) }
+                    get: { (brightness.level - lowest) / (1 - lowest) },
+                    set: { brightness.set(lowest + $0 * (1 - lowest)) }
                 ),
                 accessibilityTitle: "Brightness",
                 accessibilityValue: value
             )
-            .disabled(!display.isBrightnessAvailable)
+            .disabled(!brightness.isAvailable)
         }
         .help(help)
     }
 
-    private var lowest: Double { display.minimumBrightness }
+    private var lowest: Double { brightness.minimum }
 
     private var value: String {
-        guard display.isBrightnessAvailable, display.isBrightnessKnown else { return "–" }
-        return "\(Int((display.brightness * 100).rounded()))%"
+        guard brightness.isAvailable, brightness.isKnown else { return "–" }
+        return "\(Int((brightness.level * 100).rounded()))%"
     }
 
     private var help: String {
-        switch display.brightnessControl {
+        switch brightness.control {
         case .software: "This display has no brightness control: dimmed in software."
-        case .unavailable: "This display offers no way to change its brightness."
+        case .unavailable:
+            if let preset = display.activePreset {
+                "The “\(preset.name)” preset sets the brightness."
+            } else {
+                "This display offers no way to change its brightness."
+            }
         case .detecting, .displayServices, .ddc: ""
         }
     }
@@ -255,22 +268,23 @@ private struct OptionsRow: View {
         }
     }
 
-    private var hasLeadingChips: Bool { !display.presets.isEmpty || display.selectableColorModes.count > 1 }
-    private var hasTrailingChips: Bool { display.hdrSupported || display.refreshRates.count > 1 }
+    private var link: LinkModeController { display.link }
+    private var hasLeadingChips: Bool { !display.presets.isEmpty || link.selectableModes.count > 1 }
+    private var hasTrailingChips: Bool { link.hdrSupported || display.refreshRates.count > 1 }
 
     @ViewBuilder private var leadingChips: some View {
         if !display.presets.isEmpty {
             presetMenu
         }
-        if display.selectableColorModes.count > 1, let current = display.currentColorMode {
-            colorMenu(modes: display.selectableColorModes, current: current)
+        if link.selectableModes.count > 1, let current = link.currentMode {
+            colorMenu(modes: link.selectableModes, current: current)
         }
     }
 
     @ViewBuilder private var trailingChips: some View {
-        if display.hdrSupported {
-            Button("HDR") { display.setHDR(!display.hdrEnabled) }
-                .buttonStyle(.field(isOn: display.hdrEnabled))
+        if link.hdrSupported {
+            Button("HDR") { display.setHDR(!link.hdrEnabled) }
+                .buttonStyle(.field(isOn: link.hdrEnabled))
         }
         if display.refreshRates.count > 1, let current = display.currentRefreshRate {
             rateMenu(current: current)
@@ -290,7 +304,7 @@ private struct OptionsRow: View {
     }
 
     private func colorMenu(modes: [ColorMode], current: ColorMode) -> some View {
-        let warning = display.colorWarning
+        let warning = link.warning
         return ChipMenu(title: current.label, warns: warning != nil) {
             ForEach(modes, id: \.self) { mode in
                 Toggle(mode == warning?.better ? "\(mode.label) (recommended)" : mode.label, isOn: Binding(
@@ -321,16 +335,31 @@ private struct ColorConfirmation: View {
     var body: some View {
         ControlRow(icon: "clock.arrow.circlepath", reservesValue: false) {
             HStack(spacing: 6) {
-                Text("Reverting in \(pending.secondsLeft) s")
+                Text(pending.secondsLeft > 0 ? "Reverting in \(pending.secondsLeft) s" : "Reverting…")
                     .font(.sans(12, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
                 Spacer(minLength: 0)
-                Button("Revert") { display.revertColorMode() }
+                Button("Revert") { display.link.revert() }
                     .buttonStyle(.flat)
-                Button("Keep") { display.keepColorMode() }
+                Button("Keep") { display.link.keep() }
                     .buttonStyle(.flat(isOn: true))
             }
+        }
+    }
+}
+
+/// What the last action could not do, until the next one or until the menu opens again.
+private struct ErrorRow: View {
+    let message: String
+
+    var body: some View {
+        ControlRow(icon: "exclamationmark.triangle", reservesValue: false) {
+            Text(message)
+                .font(.sans(12))
+                .foregroundStyle(Palette.amber)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
