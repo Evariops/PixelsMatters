@@ -32,6 +32,10 @@ jobs:
       - name: Test
         run: make test
 
+      # Optimized build: the switcher's zero-allocation guarantees only hold for optimized code.
+      - name: Allocation tests
+        run: make test-allocations
+
       # Release build, bundle and ad-hoc signature, as `make install` does.
       - name: App bundle
         run: make app

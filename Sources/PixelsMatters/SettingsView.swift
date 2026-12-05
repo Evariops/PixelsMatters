@@ -1,0 +1,171 @@
+import Design
+import Monitors
+import os
+import ServiceManagement
+import Switch
+import SwiftUI
+
+/// A page of the settings window.
+enum SettingsPage: Hashable {
+    case general
+    case switcher
+    /// A display, by identity: its ID may change when it is plugged in again.
+    case display(String)
+}
+
+/// The settings window, in two panes: the pages on the left (General, Switch, then one per connected display),
+/// the one picked on the right, in the menu's look.
+struct SettingsView: View {
+    let monitors: DisplayManager
+    let switcher: WindowSwitcher
+    @Binding var selection: SettingsPage?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: 210)
+            Rectangle()
+                .fill(Palette.hairline)
+                .frame(width: 1)
+            ScrollView {
+                page
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: 440)
+        }
+        .frame(height: 600)
+        .containerBackground(.thinMaterial, for: .window)
+        .onAppear {
+            if selection == nil { selection = .general }
+        }
+        // The display shown was unplugged.
+        .onChange(of: monitors.displays.map(\.identity)) { _, identities in
+            if case let .display(identity)? = selection, !identities.contains(identity) {
+                selection = .general
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        List(selection: $selection) {
+            SidebarRow(icon: "gearshape", title: "General")
+                .tag(SettingsPage.general)
+            SidebarRow(icon: "rectangle.on.rectangle.angled", title: "Switch", subtitle: switcher.isEnabled ? nil : "Off")
+                .tag(SettingsPage.switcher)
+            Section("Monitors") {
+                ForEach(monitors.displays) { display in
+                    SidebarRow(
+                        icon: display.isBuiltin ? "laptopcomputer" : "display",
+                        title: display.name,
+                        subtitle: display.isMain ? "Main" : display.isMirror ? "Mirror" : nil
+                    )
+                    .tag(SettingsPage.display(display.identity))
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch selection {
+        case let .display(identity)?:
+            if let display = monitors.displays.first(where: { $0.identity == identity }) {
+                // A fresh page per display: its connection is read again.
+                DisplayDetailsPage(display: display)
+                    .id(identity)
+            }
+        case .switcher?:
+            SwitchSettingsPage(switcher: switcher)
+        case .general?, nil:
+            GeneralPage()
+        }
+    }
+}
+
+private struct SidebarRow: View {
+    let icon: String
+    let title: String
+    var subtitle: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconTile(systemName: icon, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.sans(13))
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.sans(11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// The app's own settings.
+private struct GeneralPage: View {
+    @Environment(\.appearsActive) private var appearsActive
+    @State private var loginItem = SMAppService.mainApp.status
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(title: "General")
+            SettingRow(
+                "Open at login",
+                note: loginItem == .requiresApproval ? "Waiting for approval in System Settings › General › Login Items." : nil
+            ) {
+                // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
+                SettingSwitch("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
+            }
+            if let version = Self.version {
+                HStack {
+                    Text("Version")
+                        .font(.sans(13))
+                        .foregroundStyle(Palette.text)
+                    Spacer()
+                    Text(version)
+                        .font(.mono(11.5))
+                        .foregroundStyle(Palette.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The login item can change in System Settings while this window is in the background.
+        .onChange(of: appearsActive, initial: true) { _, active in
+            if active { loginItem = SMAppService.mainApp.status }
+        }
+    }
+
+    /// Written into the bundle by `make app`: the latest tag, then the number of commits, which tells apart two
+    /// builds of the same release. Nil under `swift run`, without a bundle.
+    private static var version: String? {
+        guard let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return nil }
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return build.map { "\(release) (\($0))" } ?? release
+    }
+
+    private static let log = Logger(subsystem: "com.evariops.pixelsmatters", category: "app")
+
+    private var opensAtLogin: Bool { loginItem == .enabled || loginItem == .requiresApproval }
+
+    private func setOpensAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            Self.log.error("Open at login: \(error.localizedDescription, privacy: .public)")
+        }
+        loginItem = SMAppService.mainApp.status
+        // macOS may want the user to approve the login item first.
+        if enabled, loginItem == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+    }
+}
