@@ -17,6 +17,10 @@ struct ColorModeTests {
         #expect(mode.isHDR == isHDR)
     }
 
+    @Test func unknownEncodingsAreShownByNumber() {
+        #expect(ColorMode(bitDepth: 10, range: 1, eotf: 0, encoding: 5).label == "10-bit · Encoding 5")
+    }
+
     @Test func registersMatchTheStructLayout() {
         let mode = ColorMode(bitDepth: 10, range: 1, eotf: 2, encoding: 3)
         #expect(mode.registers.0 == 0x0000_0001_0000_000A)

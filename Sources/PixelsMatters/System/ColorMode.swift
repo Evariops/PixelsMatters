@@ -67,8 +67,8 @@ struct ColorMode: Hashable, Sendable {
 
     enum Encoding: Hashable, Sendable {
         case rgb, ycbcr444, ycbcr422, ycbcr420
-        /// Values from 4 up.
-        case dolbyVision(UInt32)
+        /// A value no display seen so far has listed: shown by number rather than guessed.
+        case other(UInt32)
 
         init(raw: UInt32) {
             self = switch raw {
@@ -76,7 +76,7 @@ struct ColorMode: Hashable, Sendable {
             case 1: .ycbcr444
             case 2: .ycbcr422
             case 3: .ycbcr420
-            default: .dolbyVision(raw)
+            default: .other(raw)
             }
         }
 
@@ -86,7 +86,7 @@ struct ColorMode: Hashable, Sendable {
             case .ycbcr444: 1
             case .ycbcr422: 2
             case .ycbcr420: 3
-            case let .dolbyVision(raw): raw
+            case let .other(raw): raw
             }
         }
 
@@ -96,7 +96,7 @@ struct ColorMode: Hashable, Sendable {
             case .ycbcr444: "YCbCr 4:4:4"
             case .ycbcr422: "YCbCr 4:2:2"
             case .ycbcr420: "YCbCr 4:2:0"
-            case .dolbyVision: "Dolby Vision"
+            case let .other(raw): "Encoding \(raw)"
             }
         }
     }
@@ -168,9 +168,10 @@ struct ColorPreference: Equatable {
     var mode: ColorMode
     var offered: [ColorMode]
 
-    /// The mode to switch to, or nil when it is already active or was kept on another link.
+    /// The mode to switch to, or nil when it is already active or was kept on another link. The offer is compared
+    /// as a set: the order SkyLight lists the modes in says nothing about the link.
     func restorable(current: ColorMode, offered: [ColorMode]) -> ColorMode? {
-        guard offered == self.offered, mode != current, mode.isHDR == current.isHDR else { return nil }
+        guard Set(offered) == Set(self.offered), mode != current, mode.isHDR == current.isHDR else { return nil }
         return mode
     }
 

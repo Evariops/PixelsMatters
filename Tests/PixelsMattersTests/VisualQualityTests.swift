@@ -150,6 +150,8 @@ struct ColorPreferenceTests {
         #expect(preference.restorable(current: ycc444Limited, offered: [rgb8, ycc444Limited]) == nil)
         // Never across dynamic ranges.
         #expect(preference.restorable(current: hdr10, offered: offer) == nil)
+        // The same modes in another order are the same offer.
+        #expect(preference.restorable(current: ycc444Limited, offered: offer.reversed()) == rgb10)
     }
 }
 
