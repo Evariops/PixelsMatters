@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Shared
 
 /// The opt-in ⌘-Tab override: a session event tap that swallows ⌘-Tab and ⌘⇧-Tab and opens
 /// the switcher instead. Needs Accessibility. The tap runs on its own thread, so a busy main

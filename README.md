@@ -1,9 +1,10 @@
 # PixelsMatters
 
-A small menu bar app for the screen on Apple Silicon, in two parts:
+A small menu bar app for the screen on Apple Silicon, in three parts:
 
 - **Monitors**: brightness, resolution, color and main display, for each connected display.
 - **Switch**: a window switcher. Where ⌘-Tab switches apps, it shows every window with its thumbnail and brings forward exactly the one you pick.
+- **Capture**: screenshots. One shortcut, a few marks if you like, a drag over an area, and the image is both saved and on the clipboard.
 
 Nothing else.
 
@@ -28,6 +29,17 @@ A new color mode reverts after 15 seconds unless you keep it, so a mode the moni
 - It can replace ⌘-Tab, and be turned off in the settings.
 
 It needs Screen Recording for the window titles and thumbnails, and Accessibility to bring the exact window forward. Thumbnails are taken when the switcher opens, and never leave the Mac.
+
+## Capture
+
+- Press ⇧⌘2 (the shortcut can be changed in the settings): the screen freezes, with a small toolbar under PixelsMatters' icon in the menu bar.
+- Mark it up if you like: an arrow (A), a blur (B), some text (T) or a highlight (H). ⌘Z takes the last mark back.
+- Then drag over the area with the selection tool (S), the one in hand at first: only then is it captured, without the toolbar. Escape, a right click or the shortcut again cancels.
+- The image is copied to the clipboard, ready to paste, and saved as a PNG in `~/Pictures/Captures`, or the folder chosen in the settings.
+- It keeps every pixel of the screen and its colors, and pastes at the size it had on screen.
+- ⇧⌘4 stays macOS's. To use it here, first turn off macOS's own in System Settings › Keyboard › Keyboard Shortcuts › Screenshots.
+
+Like Switch, it needs Screen Recording. The screen is read when you press the shortcut, and kept only until the capture is made or cancelled.
 
 ## Install
 

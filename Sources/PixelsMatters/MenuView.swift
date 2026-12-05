@@ -1,3 +1,4 @@
+import Capture
 import Design
 import Monitors
 import Switch
@@ -9,6 +10,7 @@ struct MenuView: View {
 
     let monitors: DisplayManager
     let switcher: WindowSwitcher
+    let capture: ScreenCapture
     /// The panel this view lives in: the settings window posts the same key notifications.
     @State private var panel: NSWindow?
     @State private var isOpen = false
@@ -20,7 +22,7 @@ struct MenuView: View {
                     // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
                     .frame(maxHeight: maxListHeight)
                     .fixedSize(horizontal: false, vertical: true)
-                Footer(monitors: monitors, switcher: switcher)
+                Footer(monitors: monitors, switcher: switcher, capture: capture)
             }
         }
         .frame(width: 340)
@@ -36,7 +38,10 @@ struct MenuView: View {
             if isPanel(notification) { isOpen = false }
         }
         .onChange(of: isOpen) { _, open in
-            if open { switcher.refreshPermissions() }
+            if open {
+                switcher.refreshPermissions()
+                capture.refreshPermissions()
+            }
         }
     }
 
@@ -53,6 +58,7 @@ struct MenuView: View {
 private struct Footer: View {
     let monitors: DisplayManager
     let switcher: WindowSwitcher
+    let capture: ScreenCapture
 
     var body: some View {
         VStack(spacing: 4) {
@@ -66,11 +72,15 @@ private struct Footer: View {
                     help: "macOS needs Accessibility access so that F1/F2 adjust the display under the pointer."
                 ) { monitors.requestKeysPermission() }
             }
-            if switcher.needsScreenRecording {
+            // One grant serves both modules: one notice, saying what it is for.
+            if let screenRecording {
                 Notice(
-                    icon: "rectangle.on.rectangle.angled", text: "Window titles and thumbnails",
-                    help: "macOS needs Screen Recording access so that the window switcher can show your windows."
-                ) { switcher.requestScreenRecording() }
+                    icon: screenRecording.icon, text: screenRecording.text,
+                    help: "macOS needs Screen Recording access so that \(screenRecording.purpose)."
+                ) {
+                    capture.requestScreenRecording()
+                    switcher.refreshPermissions()
+                }
             }
             HStack(spacing: 0) {
                 Spacer()
@@ -79,6 +89,21 @@ private struct Footer: View {
             .padding([.trailing, .bottom], FooterButtons.inset)
         }
         .font(.sans(12))
+    }
+
+    private var screenRecording: (icon: String, text: String, purpose: String)? {
+        switch (switcher.needsScreenRecording, capture.needsScreenRecording) {
+        case (true, true):
+            ("rectangle.dashed", "Window thumbnails and captures",
+             "the window switcher can show your windows, and Capture can read the screen")
+        case (true, false):
+            ("rectangle.on.rectangle.angled", "Window titles and thumbnails",
+             "the window switcher can show your windows")
+        case (false, true):
+            ("camera.viewfinder", "Screen captures", "Capture can read the area you select")
+        case (false, false):
+            nil
+        }
     }
 }
 

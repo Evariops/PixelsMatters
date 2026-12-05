@@ -2,10 +2,13 @@ import Carbon.HIToolbox
 
 /// Global shortcuts through Carbon's `RegisterEventHotKey`: stable and permission-free.
 /// Main-thread only — Carbon dispatches hot-key events on the main run loop.
+///
+/// Each module keeps its own registrar. They share the application's event target, so a
+/// registrar passes on the shortcuts it doesn't own, and IDs are unique across registrars.
 @MainActor
-final class HotkeyRegistrar {
+package final class HotkeyRegistrar {
     /// How a shortcut was registered.
-    enum Registration: Sendable, Equatable {
+    package enum Registration: Sendable, Equatable {
         /// This app alone gets it.
         case exclusive
         /// Another app registered it too: both get it, or the other alone if it holds it
@@ -17,8 +20,11 @@ final class HotkeyRegistrar {
     private var handlers: [UInt32: () -> Void] = [:]
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var eventHandler: EventHandlerRef?
-    private var nextID: UInt32 = 1
-    private static let signature: OSType = 0x5357_4348  // 'SWCH'
+    /// Process-wide: the IDs of two registrars must never meet in one handler's table.
+    private static var nextID: UInt32 = 1
+    nonisolated fileprivate static let signature: OSType = 0x5357_4348  // 'SWCH'
+
+    package init() {}
 
     /// The Carbon handler holds this object unretained: it goes first.
     isolated deinit {
@@ -29,7 +35,7 @@ final class HotkeyRegistrar {
     /// Exclusively when no other app has the combination, alongside it otherwise. A plain
     /// registration never fails for another app's sake: only the exclusive attempt tells.
     @discardableResult
-    func register(_ hotkey: Hotkey, handler: @escaping () -> Void) -> Registration {
+    package func register(_ hotkey: Hotkey, handler: @escaping () -> Void) -> Registration {
         installHandlerIfNeeded()
         if register(hotkey, options: OptionBits(kEventHotKeyExclusive), handler) {
             return .exclusive
@@ -40,8 +46,8 @@ final class HotkeyRegistrar {
     private func register(
         _ hotkey: Hotkey, options: OptionBits, _ handler: @escaping () -> Void
     ) -> Bool {
-        let id = nextID
-        nextID += 1
+        let id = Self.nextID
+        Self.nextID += 1
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
             UInt32(hotkey.keyCode), UInt32(truncatingIfNeeded: hotkey.modifiers.rawValue),
@@ -53,14 +59,17 @@ final class HotkeyRegistrar {
         return true
     }
 
-    func unregisterAll() {
+    package func unregisterAll() {
         for ref in refs.values { UnregisterEventHotKey(ref) }
         refs.removeAll()
         handlers.removeAll()
     }
 
-    fileprivate func fire(id: UInt32) {
-        handlers[id]?()
+    /// `false` when the shortcut belongs to another registrar.
+    fileprivate func fire(id: UInt32) -> Bool {
+        guard let handler = handlers[id] else { return false }
+        handler()
+        return true
     }
 
     private func installHandlerIfNeeded() {
@@ -73,6 +82,8 @@ final class HotkeyRegistrar {
     }
 }
 
+/// Handlers on a target run newest first until one handles the event: answering "not
+/// handled" hands it to the next registrar.
 private func hotkeyCallback(
     _ next: EventHandlerCallRef?, _ event: EventRef?, _ userData: UnsafeMutableRawPointer?
 ) -> OSStatus {
@@ -81,8 +92,10 @@ private func hotkeyCallback(
     let status = GetEventParameter(
         event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
         MemoryLayout<EventHotKeyID>.size, nil, &id)
-    guard status == noErr else { return status }
+    guard status == noErr, id.signature == HotkeyRegistrar.signature else {
+        return OSStatus(eventNotHandledErr)
+    }
     let registrar = Unmanaged<HotkeyRegistrar>.fromOpaque(userData).takeUnretainedValue()
-    MainActor.assumeIsolated { registrar.fire(id: id.id) }
-    return noErr
+    let handled = MainActor.assumeIsolated { registrar.fire(id: id.id) }
+    return handled ? noErr : OSStatus(eventNotHandledErr)
 }
