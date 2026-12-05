@@ -14,7 +14,7 @@ SIGN := $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(
 VERSION := $(or $(patsubst v%,%,$(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)),0.0.0)
 BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
 
-.PHONY: app run install test test-allocations dump lab bench clean identity
+.PHONY: app run install test test-allocations lint dump lab bench clean identity
 
 app:
 	swift build -c release
@@ -46,6 +46,10 @@ test:
 test-allocations:
 	swift test -c release --scratch-path .build/allocations -Xswiftc -DBENCH -Xswiftc -enable-testing \
 		-Xswiftc -warnings-as-errors --filter AllocationTests
+
+# SwiftLint as CI runs it: a warning fails (.swiftlint.yml says which rules are off, and why).
+lint:
+	swiftlint lint --strict
 
 # What the app sees for each display (read-only).
 dump:

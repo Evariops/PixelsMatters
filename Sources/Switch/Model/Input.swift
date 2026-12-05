@@ -40,8 +40,6 @@ struct HoldToCycleMachine: Sendable {
     /// configured trigger otherwise). Releasing them commits; empty means never.
     private(set) var activeTrigger: KeyModifiers = []
 
-    init() {}
-
     /// The trigger fired while `modifiers` were held: opens, or cycles once open.
     mutating func trigger(with modifiers: KeyModifiers, reverse: Bool = false) -> Intent {
         if isOpen { return reverse ? .selectPrevious : .selectNext }
