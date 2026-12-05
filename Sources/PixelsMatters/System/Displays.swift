@@ -66,33 +66,65 @@ enum Displays {
         return (CGDisplayCopyAllDisplayModes(display, options) as? [CGDisplayMode]) ?? []
     }
 
-    /// A reconfiguration blocks until the displays settle, a second or more: it runs off the main thread,
-    /// which also serves the brightness keys' event tap.
+    /// Reconfigurations block until the displays settle, a second or more: they run off the main thread, which
+    /// also serves the brightness keys' event tap, and one at a time, each from the arrangement the previous one
+    /// left. A mode asked for while another waits replaces it.
+    private static let queue = DispatchQueue(label: "PixelsMatters.configuration", qos: .userInitiated)
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var pendingModes: [CGDirectDisplayID: ModeHandle] = [:]
+
+    /// Applies the mode, keeping the arrangement: the display's shared edge and its center along it stay in place.
+    /// Returns true when the mode was applied, or replaced by a later one before its turn.
     @MainActor
     static func apply(_ mode: CGDisplayMode, to display: CGDirectDisplayID) async -> Bool {
-        let handle = ModeHandle(mode: mode)
-        return await Task.detached(priority: .userInitiated) {
-            configure("Mode \(handle.mode.width)×\(handle.mode.height) at \(handle.mode.refreshRate) Hz on display \(display)") {
-                CGConfigureDisplayWithDisplayMode($0, display, handle.mode, nil)
+        lock.withLock { pendingModes[display] = ModeHandle(mode: mode) }
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                guard let handle = lock.withLock({ pendingModes.removeValue(forKey: display) }) else {
+                    continuation.resume(returning: true)
+                    return
+                }
+                continuation.resume(returning: applyNow(handle.mode, to: display))
             }
-        }.value
+        }
+    }
+
+    private static func applyNow(_ mode: CGDisplayMode, to display: CGDirectDisplayID) -> Bool {
+        let ids = activeIDs().filter { !isMirroring($0) }
+        let bounds = Dictionary(uniqueKeysWithValues: ids.map { ($0, CGDisplayBounds($0)) })
+        let size = CGSize(width: mode.width, height: mode.height)
+        let origins = Arrangement.origins(after: display, takes: size, in: bounds, main: CGMainDisplayID())
+        return configure("Mode \(mode.width)×\(mode.height) at \(mode.refreshRate) Hz on display \(display)") { config in
+            let error = CGConfigureDisplayWithDisplayMode(config, display, mode, nil)
+            guard error == .success else { return error }
+            for (id, origin) in origins {
+                let error = CGConfigureDisplayOrigin(config, id, Int32(origin.x), Int32(origin.y))
+                guard error == .success else { return error }
+            }
+            return .success
+        }
     }
 
     /// The main display is the one at the origin of the global coordinate space:
     /// shift every display so that the chosen one lands on (0, 0).
     static func makeMain(_ display: CGDirectDisplayID) async -> Bool {
-        await Task.detached(priority: .userInitiated) {
-            let target = CGDisplayBounds(display).origin
-            guard target != .zero else { return true }
-            return configure("Main display \(display)") { config in
-                for id in activeIDs() where !isMirroring(id) {
-                    let origin = CGDisplayBounds(id).origin
-                    let error = CGConfigureDisplayOrigin(config, id, Int32(origin.x - target.x), Int32(origin.y - target.y))
-                    guard error == .success else { return error }
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let target = CGDisplayBounds(display).origin
+                guard target != .zero else {
+                    continuation.resume(returning: true)
+                    return
                 }
-                return .success
+                continuation.resume(returning: configure("Main display \(display)") { config in
+                    for id in activeIDs() where !isMirroring(id) {
+                        let origin = CGDisplayBounds(id).origin
+                        let error = CGConfigureDisplayOrigin(config, id, Int32(origin.x - target.x), Int32(origin.y - target.y))
+                        guard error == .success else { return error }
+                    }
+                    return .success
+                })
             }
-        }.value
+        }
     }
 
     /// CoreGraphics does not mark its immutable mode objects Sendable.
