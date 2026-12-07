@@ -212,6 +212,15 @@ package final class ScreenCapture {
         }
     }
 
+    /// The shortcut as macOS writes shortcuts, for the menu.
+    package var shortcutLabel: String { KeyLabel.string(for: shortcut) }
+
+    /// A capture started from the menu, as the shortcut would: never one that cancels.
+    package func start() {
+        guard isEnabled, isIdle else { return }
+        shortcutPressed()
+    }
+
     /// Freezes the screens and shows the overlay, or cancels the one shown.
     func shortcutPressed() {
         switch phase {

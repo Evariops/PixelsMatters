@@ -37,6 +37,16 @@ private func unusedShortcut(_ key: Int) -> Hotkey {
     Hotkey(keyCode: UInt16(key), modifiers: [.control, .option, .shift, .command])
 }
 
+/// Until `condition` holds, or `limit` has passed. Not a fixed sleep: on a busy CI runner, other suites hold the
+/// main actor long enough for a 50 ms timeout to fire hundreds of milliseconds late.
+@MainActor
+private func waitUntil(_ limit: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + limit
+    while !condition(), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
 /// Off in every test unless said otherwise: an enabled capture registers its shortcut system-wide.
 @MainActor
 @Suite("Capture settings")
@@ -117,14 +127,14 @@ struct ScreenCaptureTests {
         }
         capture.shortcutPressed()
         #expect(!capture.isIdle)
-        try await Task.sleep(for: .milliseconds(300))
+        try await waitUntil { alerts.count == 1 }
         #expect(capture.isIdle)
         #expect(capture.failure?.detail == "The screen took too long to be captured. Try again.")
         #expect(alerts.count == 1)
 
         hangs.isOn = false
         capture.shortcutPressed()
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitUntil { alerts.count == 2 }
         #expect(capture.isIdle)
         #expect(capture.failure?.detail == "The screen couldn't be captured: macOS returned no image.")
         #expect(alerts.count == 2)
@@ -139,7 +149,7 @@ struct ScreenCaptureTests {
         capture.isEnabled = true
         defer { capture.isEnabled = false }
         capture.shortcutPressed()
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitUntil { alerts.count == 1 }
         #expect(capture.isIdle)
         #expect(capture.failure?.summary == "Capture failed")
         #expect(alerts.count == 1)
