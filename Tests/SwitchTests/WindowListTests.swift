@@ -23,8 +23,18 @@ struct WindowListTests {
         #expect(filter.rejection(for: entry(1, alpha: 0)) == .transparent)
         #expect(filter.rejection(for: entry(1, width: 40)) == .tooSmall)
         #expect(filter.rejection(for: entry(1, width: 2000, height: 100)) == .extremeAspect)
-        #expect(filter.rejection(for: entry(1, title: "  ")) == .untitled)
+        #expect(filter.rejection(for: entry(1, title: "")) == .untitled)
+        #expect(filter.rejection(for: entry(1, title: nil)) == .untitled)
         #expect(filter.rejection(for: entry(1, title: nil), ignoringTitle: true) == nil)
+    }
+
+    @Test("a blank title is set on purpose: the window is shown, under its app's name")
+    func blankTitle() {
+        let result = WindowList.snapshot(
+            entries: [entry(1, title: " ")], hiddenPIDs: [], frontPID: nil,
+            filter: EnumerationFilter())
+        #expect(result.windows.map(\.id) == [1])
+        #expect(result.windows[0].label == "Owner")
     }
 
     @Test("a snapshot keeps admitted windows, every id, and flags hidden apps")

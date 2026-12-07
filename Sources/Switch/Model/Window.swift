@@ -37,8 +37,12 @@ struct WindowDescriptor: Identifiable, Equatable, Sendable {
         return ratio > 0 ? ratio : 1.6
     }
 
-    /// What the tile header shows: the title, or the app name for an untitled window.
-    var label: String { title.isEmpty ? appName : title }
+    /// Whether the title says anything. An app may set a blank one on purpose (Ghostty's
+    /// `title = " "`), and the window is still a user window.
+    var hasReadableTitle: Bool { title.contains { !$0.isWhitespace } }
+
+    /// What the tile header shows: the title, or the app name for an untitled or blank one.
+    var label: String { hasReadableTitle ? title : appName }
 }
 
 /// One row of `CGWindowListCopyWindowInfo`, reduced to what the switcher reads.
@@ -94,7 +98,9 @@ struct EnumerationFilter: Sendable {
     var minimumSize: Float
     /// Widest accepted width/height ratio, either way (thin banners and strips).
     var maxAspectRatio: Float
-    /// Untitled windows are mostly helpers (popovers, offscreen buffers).
+    /// Untitled windows are mostly helpers (popovers, offscreen buffers). A blank title still
+    /// counts: helpers have none at all, while a blank one was set on purpose (Ghostty's
+    /// `title = " "`).
     var requireTitle: Bool
 
     init(minimumSize: Float = 60, maxAspectRatio: Float = 6, requireTitle: Bool = true) {
@@ -111,10 +117,7 @@ struct EnumerationFilter: Sendable {
         if bounds.width < minimumSize || bounds.height < minimumSize { return .tooSmall }
         let ratio = bounds.aspectRatio
         if ratio > maxAspectRatio || ratio < 1 / maxAspectRatio { return .extremeAspect }
-        if requireTitle, !ignoringTitle, !(window.title ?? "").contains(where: { !$0.isWhitespace })
-        {
-            return .untitled
-        }
+        if requireTitle, !ignoringTitle, (window.title ?? "").isEmpty { return .untitled }
         return nil
     }
 }
