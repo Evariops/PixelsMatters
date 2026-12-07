@@ -378,7 +378,7 @@ final class SwitcherController {
         guard let window = session.selectedWindow, window.id != announced else { return }
         announced = window.id
         let text =
-            window.title.isEmpty || window.title == window.appName
+            !window.hasReadableTitle || window.title == window.appName
             ? window.appName : "\(window.appName), \(window.title)"
         NSAccessibility.post(
             element: view, notification: .announcementRequested,
