@@ -14,7 +14,9 @@ SIGN := $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(
 VERSION := $(or $(patsubst v%,%,$(shell git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null)),0.0.0)
 BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
 
-.PHONY: app run install test test-allocations lint dump lab bench clean identity
+DMG := build/PixelsMatters-$(VERSION).dmg
+
+.PHONY: app dmg run install test test-allocations lint dump lab bench clean identity
 
 app:
 	swift build -c release
@@ -26,6 +28,24 @@ app:
 	plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist
 	plutil -replace CFBundleVersion -string "$(BUILD)" $(APP)/Contents/Info.plist
 	codesign --force --sign "$(SIGN)" $(APP)
+
+# What a release ships: the app next to a link to /Applications, with the app's icon on the volume.
+# Not `hdiutil makehybrid`: it gives every file Finder info, which a drag to /Applications carries along
+# and which breaks the app's signature.
+dmg: app
+	rm -rf build/dmg build/dmg-rw.dmg $(DMG)
+	mkdir -p build/dmg
+	ditto $(APP) build/dmg/PixelsMatters.app
+	cp Resources/AppIcon.icns build/dmg/.VolumeIcon.icns
+	ln -s /Applications build/dmg/Applications
+	hdiutil create -quiet -volname PixelsMatters -srcfolder build/dmg -fs HFS+ -format UDRW build/dmg-rw.dmg
+	@# Mounted: the volume takes the icon (-srcfolder drops the flag), and the app is checked as users get it.
+	mnt=$$(mktemp -d) && hdiutil attach -quiet -nobrowse -mountpoint "$$mnt" build/dmg-rw.dmg && \
+		xcrun SetFile -a C "$$mnt" && codesign --verify --strict "$$mnt/PixelsMatters.app"; status=$$?; \
+		hdiutil detach -quiet "$$mnt"; rmdir "$$mnt"; exit $$status
+	hdiutil convert -quiet build/dmg-rw.dmg -format UDZO -imagekey zlib-level=9 -o $(DMG)
+	rm -rf build/dmg build/dmg-rw.dmg
+	@echo "$(DMG)"
 
 # Wait for the previous instance to exit, or LaunchServices refuses to open the new one (-600).
 run: app

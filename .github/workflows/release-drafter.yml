@@ -1,10 +1,12 @@
 name: Release Drafter
 
 # Keeps a draft release up to date on every push to main (config: .github/release-drafter.yml).
-# Publishing the draft creates the tag; nothing is built or attached.
+# Publishing the draft creates the tag, and release.yml builds the DMG and attaches it.
 #
 # The tag is the only place the version lives: `make app` writes it into the bundle. With no
 # published release the drafter resolves to 0.0.1; run this workflow by hand for another version.
+# It also lists no pull request until a release is published: the first notes are written by hand,
+# after the last merge, since every push to main rewrites the draft.
 
 on:
   push:
