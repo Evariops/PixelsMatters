@@ -24,9 +24,14 @@ final class Grabber {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    /// The screens of `ids` that could be read; at least one, or it throws.
+    /// The screens of `ids` that could be read, each with its windows; at least one, or it throws.
     func freeze(_ ids: [CGDirectDisplayID]) async throws -> [FrozenScreen] {
         let start = ContinuousClock.now
+        // Read with the pixels, so that a window's outline fits the frozen picture. A
+        // millisecond or so, and no Screen Recording needed for the frames alone.
+        let rows =
+            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
         let wasKept = displays != nil
         var screens = await Self.freeze(ids, among: try await known())
         // Kept from before, and no longer what macOS has: listed again, once.
@@ -35,6 +40,9 @@ final class Grabber {
             screens = await Self.freeze(ids, among: try await known())
         }
         guard !screens.isEmpty else { throw GrabError.noImage }
+        for index in screens.indices {
+            screens[index].windows = ScreenWindows(rows: rows, display: CGDisplayBounds(screens[index].display))
+        }
         let elapsed = Int((start.duration(to: .now) / .milliseconds(1)).rounded())
         Log.capture.info("Froze \(screens.count) of \(ids.count) displays in \(elapsed) ms")
         return screens

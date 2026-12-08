@@ -8,6 +8,8 @@ struct FrozenScreen: Sendable {
     let image: CGImage
     /// The screen's size in points.
     let size: CGSize
+    /// Its windows at that moment, read with the pixels.
+    var windows = ScreenWindows.none
     var scale: CGFloat { size.width > 0 ? CGFloat(image.width) / size.width : 1 }
 
     /// The screen's color space when a bitmap can be drawn in it, Display P3 otherwise (an
