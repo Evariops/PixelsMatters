@@ -26,6 +26,10 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     private var dragTool: Tool?
     private var start: CGPoint?
     private var selection: Selection?
+    /// The window whose edge the pointer is on: outlined, and captured on a click.
+    private var hoveredWindow: CGRect?
+    /// The window outlined when the press began: captured if it ends without a drag.
+    private var pressedWindow: CGRect?
     private var editor: NSTextField?
     /// Off once the selection is made: clicks during the flash land nowhere, rather than in
     /// the apps hidden under the frozen screen.
@@ -36,12 +40,19 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     /// Above, below, left and right of the selection.
     private let shades = (0..<4).map { _ in CALayer() }
     private let border = CALayer()
+    /// Around a window picked by its edge, in place of `border`.
+    private let windowBorder = CALayer()
     private let edges = CALayer()
     private let readout = CATextLayer()
     private let readoutBackground = CALayer()
     private let flash = CALayer()
 
     private static let shade = CGColor(gray: 0, alpha: 0.35)
+    /// A night blue, light enough to show on the shade and on a dark window.
+    private static let night = CGColor(srgbRed: 0.13, green: 0.25, blue: 0.55, alpha: 1)
+    private static let windowBorderWidth: CGFloat = 3
+    /// About a window's own corners: the outline hugs them from outside.
+    private static let windowCornerRadius: CGFloat = 12
     private static let readoutFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
     /// Between a text field's edge and its text.
     private static let textInset: CGFloat = 2
@@ -68,6 +79,17 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         border.borderWidth = 1
         border.isHidden = true
         root.addSublayer(border)
+        windowBorder.borderColor = Self.night
+        windowBorder.borderWidth = Self.windowBorderWidth
+        windowBorder.cornerRadius = Self.windowCornerRadius + Self.windowBorderWidth
+        windowBorder.cornerCurve = .continuous
+        // A soft glow of the same blue, rather than a bare line.
+        windowBorder.shadowColor = Self.night
+        windowBorder.shadowOpacity = 0.8
+        windowBorder.shadowRadius = 6
+        windowBorder.shadowOffset = .zero
+        windowBorder.isHidden = true
+        root.addSublayer(windowBorder)
         // The only sign that the screen is frozen, besides the toolbar.
         edges.frame = bounds
         edges.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
@@ -87,7 +109,7 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         flash.backgroundColor = CGColor(gray: 1, alpha: 1)
         flash.opacity = 0
         root.addSublayer(flash)
-        for layer in [root, background, markLayer, border, edges, readout, readoutBackground, flash] + shades {
+        for layer in [root, background, markLayer, border, windowBorder, edges, readout, readoutBackground, flash] + shades {
             layer.actions = AnnotationLayer.noAnimations
         }
     }
@@ -110,11 +132,20 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
         addTrackingArea(NSTrackingArea(
-            rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
+            rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+            owner: self))
     }
 
     override func cursorUpdate(with event: NSEvent) { updateCursor(at: point(of: event)) }
-    override func mouseMoved(with event: NSEvent) { updateCursor(at: point(of: event)) }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = point(of: event)
+        updateCursor(at: point)
+        hover(at: point)
+    }
+
+    /// Onto another screen: no window stays outlined on this one.
+    override func mouseExited(with event: NSEvent) { hover(at: nil) }
 
     private func updateCursor(at point: CGPoint) {
         if isOverToolbar(point) { NSCursor.arrow.set() } else { cursor.set() }
@@ -124,10 +155,39 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     /// `cursorUpdate`, where invalidating the cursor rects asks AppKit for the very pass it is in.
     func toolChanged() {
         window?.invalidateCursorRects(for: self)
+        followPointer()
+    }
+
+    /// The cursor and the outlined window for where the pointer is, without waiting for it to
+    /// move: when the overlay shows, or the tool changes.
+    func followPointer() {
         guard let window else { return }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        guard bounds.contains(point) else { return }
+        guard bounds.contains(point) else {
+            hover(at: nil)
+            return
+        }
         updateCursor(at: point)
+        hover(at: point)
+    }
+
+    /// The window whose edge is under `point` outlined, the rest of the screen shaded. With the
+    /// selection tool only, between presses, off the toolbar.
+    private func hover(at point: CGPoint?) {
+        var window: CGRect?
+        if let point, isInteractive, start == nil, tool() == .select, !isOverToolbar(point) {
+            window = screen.windows.window(byEdgeAt: point)
+        }
+        guard window != nil || hoveredWindow != nil else { return }
+        hoveredWindow = window
+        // Each move, not each new window: the size follows the pointer.
+        layout(window.flatMap(selection(around:)), pointer: point ?? .zero, isWindow: true)
+    }
+
+    /// The whole of `window` on this screen, as captured.
+    private func selection(around window: CGRect) -> Selection? {
+        Selection(
+            from: window.origin, to: CGPoint(x: window.maxX, y: window.maxY), in: bounds.size, scale: screen.scale)
     }
 
     // MARK: Mouse
@@ -146,17 +206,21 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         start = point
         dragTool = tool
         selection = nil
+        pressedWindow = tool == .select ? hoveredWindow : nil
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard isInteractive, let start, let dragTool else { return }
         let end = point(of: event)
         guard selection != nil || draft != nil || Selection.isDrag(from: start, to: end) else { return }
+        // A drag from a window's edge is a drag like any other.
+        pressedWindow = nil
+        hoveredWindow = nil
         let area = Selection(from: start, to: end, in: bounds.size, scale: screen.scale)
         switch dragTool {
         case .select:
             selection = area
-            layoutSelection(pointer: end)
+            layout(area, pointer: end)
         case .arrow:
             setDraft(.arrow(from: start, to: end))
         case .blur:
@@ -170,9 +234,11 @@ final class CaptureView: NSView, NSTextFieldDelegate {
 
     override func mouseUp(with event: NSEvent) {
         guard isInteractive else { return }
+        let pressed = pressedWindow
         defer {
             start = nil
             dragTool = nil
+            pressedWindow = nil
         }
         if let draft {
             self.draft = nil
@@ -184,11 +250,14 @@ final class CaptureView: NSView, NSTextFieldDelegate {
                 onAnnotate()
             }
         }
-        // A click selects nothing: the overlay waits for a drag.
-        guard dragTool == .select, let selection else { return }
+        guard dragTool == .select else { return }
+        // A click selects the window whose edge it is on, and elsewhere nothing: the
+        // overlay waits for a drag.
+        guard let selection = selection ?? pressed.flatMap(selection(around:)) else { return }
         // Gone whether the overlay takes it or not: a slip is simply forgotten.
         self.selection = nil
-        layoutSelection(pointer: .zero)
+        hoveredWindow = nil
+        layout(nil, pointer: .zero)
         onChoose(selection)
     }
 
@@ -307,7 +376,8 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     /// The frozen screen and its marks alone: the selection is made, input is over.
     func clear() {
         isInteractive = false
-        for layer in shades + [border, edges, readoutBackground] { layer.isHidden = true }
+        hoveredWindow = nil
+        for layer in shades + [border, windowBorder, edges, readoutBackground] { layer.isHidden = true }
     }
 
     /// A white flash over the area just captured, fading out.
@@ -324,9 +394,11 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         CATransaction.commit()
     }
 
-    private func layoutSelection(pointer: CGPoint) {
+    /// `selection` shown, the rest of the screen shaded, its size in pixels by the pointer; or
+    /// nothing shown. A window's outline, rounded like it, or a drag's thin frame.
+    private func layout(_ selection: Selection?, pointer: CGPoint, isWindow: Bool = false) {
         guard let selection else {
-            for layer in shades + [border, readoutBackground] { layer.isHidden = true }
+            for layer in shades + [border, windowBorder, readoutBackground] { layer.isHidden = true }
             return
         }
         let size = bounds.size
@@ -335,9 +407,16 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         shades[1].frame = CGRect(x: 0, y: r.maxY, width: size.width, height: size.height - r.maxY)
         shades[2].frame = CGRect(x: 0, y: r.minY, width: r.minX, height: r.height)
         shades[3].frame = CGRect(x: r.maxX, y: r.minY, width: size.width - r.maxX, height: r.height)
-        // Just outside the area: every pixel inside it is captured as it is.
-        border.frame = r.insetBy(dx: -1, dy: -1)
-        for layer in shades + [border] { layer.isHidden = false }
+        // Just outside the area: every pixel inside it is captured as it is. A window that fills
+        // the screen has its outline drawn just inside, where it can still be seen.
+        if isWindow {
+            windowBorder.frame = r.insetBy(dx: -Self.windowBorderWidth, dy: -Self.windowBorderWidth).intersection(bounds)
+        } else {
+            border.frame = r.insetBy(dx: -1, dy: -1)
+        }
+        border.isHidden = isWindow
+        windowBorder.isHidden = !isWindow
+        for layer in shades { layer.isHidden = false }
         placeReadout("\(selection.pixelWidth) × \(selection.pixelHeight)", near: pointer)
     }
 

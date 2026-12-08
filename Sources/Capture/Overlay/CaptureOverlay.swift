@@ -32,7 +32,7 @@ enum KeyAction: Equatable {
 /// included, and the toolbar under PixelsMatters' icon in the menu bar. The panels take the keyboard
 /// without activating PixelsMatters, so the app below keeps its focus once the overlay goes.
 /// Escape, a right click, the shortcut again or another app taking the keyboard cancels; a drag
-/// with the selection tool chooses; ⌘Z takes back the last mark.
+/// with the selection tool chooses, or a click on a window's edge; ⌘Z takes back the last mark.
 @MainActor
 final class CaptureOverlay {
     var onChoose: (Choice) -> Void = { _ in }
@@ -149,6 +149,8 @@ final class CaptureOverlay {
             home.panel.makeFirstResponder(home.view)
         }
         NSCursor.crosshair.set()
+        // A pointer already on a window's edge outlines it before moving.
+        home?.view.followPointer()
         listen()
     }
 

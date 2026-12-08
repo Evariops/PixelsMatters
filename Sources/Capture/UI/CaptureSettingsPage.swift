@@ -27,7 +27,7 @@ package struct CaptureSettingsPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             SettingGroup("Shortcut") {
-                SettingRow("Capture an area", note: "The screen freezes: mark it up if you like, then drag over the area") {
+                SettingRow("Capture an area", note: "The screen freezes: mark it up if you like, then drag over the area or click a window's edge") {
                     ShortcutRecorder(
                         shortcut: $capture.shortcut, isSuspended: $capture.isRecordingShortcut,
                         isShared: capture.shortcutShared, isUnavailable: capture.shortcutUnavailable)
