@@ -1,0 +1,86 @@
+name: Release
+
+# Fires when the draft kept by Release Drafter is published: builds the app at the release tag, packs
+# PixelsMatters-<version>.dmg and attaches it to the release, with its SHA-256.
+#
+# The app is signed with a self-signed certificate held in two repository secrets:
+#   MACOS_CERT_P12       the certificate and its private key, as a base64-encoded .p12
+#   MACOS_CERT_PASSWORD  the password of that .p12
+# macOS ties the Accessibility and Screen Recording permissions to it: an update signed with the same
+# certificate keeps them. Without the secrets the job fails rather than ship an ad hoc build, which would
+# lose them at every update. The app is not notarized: that needs a paid Apple Developer account.
+#
+# The certificate is made like `make identity`'s (openssl, CN=PixelsMatters) and runs until December 2036.
+# A new one changes the app's designated requirement: every user grants the permissions again, once.
+
+on:
+  release:
+    types: [published]
+
+# Least privilege by default; the job raises only what it needs.
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  dmg:
+    name: Build and attach the DMG
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: write # upload the DMG to the release
+    env:
+      TAG_NAME: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the build number is the number of commits
+
+      - name: Import the signing certificate
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERT_P12" ]; then
+            echo "::error::MACOS_CERT_P12 is not set: an ad hoc build would lose its permissions at every update."
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 1800 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+
+      # The tag is the only place the version lives; kept to the characters a version uses.
+      - name: Build the DMG
+        run: |
+          version="$(printf '%s' "${TAG_NAME#v}" | tr -cd '0-9A-Za-z.-')"
+          make dmg VERSION="$version" SIGN=PixelsMatters
+          echo "DMG=PixelsMatters-$version.dmg" >> "$GITHUB_ENV"
+
+      - name: Check the signature
+        run: |
+          codesign --verify --strict --verbose=2 build/PixelsMatters.app
+          codesign -dvv build/PixelsMatters.app 2>&1 | grep -qx 'Authority=PixelsMatters'
+
+      - name: Attach to the release
+        working-directory: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          gh release upload "$TAG_NAME" "$DMG" "$DMG.sha256" --clobber
+
+      - name: Remove the keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi

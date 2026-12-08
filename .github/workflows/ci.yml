@@ -80,6 +80,6 @@ jobs:
       - name: Allocation tests
         run: make test-allocations
 
-      # Release build, bundle and ad-hoc signature, as `make install` does.
-      - name: App bundle
-        run: make app
+      # Release build, bundle and ad hoc signature, then the disk image a release attaches (release.yml).
+      - name: App bundle and disk image
+        run: make dmg

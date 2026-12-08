@@ -41,9 +41,23 @@ It needs Screen Recording for the window titles and thumbnails, and Accessibilit
 
 Like Switch, it needs Screen Recording. The screen is read when you press the shortcut, and kept only until the capture is made or cancelled.
 
-## Install
+## Download
 
-Needs an Apple Silicon Mac on macOS 26 or later, and Xcode.
+Needs an Apple Silicon Mac on macOS 26 or later.
+
+Get the `.dmg` from the [latest release](../../releases/latest), open it, and drag PixelsMatters into Applications.
+
+The app isn't notarized (that needs a paid Apple Developer account), so macOS blocks it on first launch. Clear the quarantine flag once and it opens normally from then on:
+
+```sh
+xattr -d com.apple.quarantine /Applications/PixelsMatters.app
+```
+
+To update, replace the app with the new one: every release is signed with the same certificate, so it keeps its permissions.
+
+## Build from source
+
+Needs Xcode as well.
 
 ```sh
 make identity  # once per Mac: a local signing identity, so that macOS keeps the app's permissions across rebuilds
@@ -58,11 +72,12 @@ macOS offers only a handful of scaled modes per display. PixelsMatters can insta
 
 macOS reads overrides when a display connects: reconnect the monitor, or restart for the built-in panel.
 
-Each install asks for administrator approval, and the file stays root's. To undo it, copy a backup over the file, or delete it, with `sudo`; `make dump` prints its path.
+Each install asks for administrator approval, and the file stays root's. To undo it, copy a backup over the file, or delete it, with `sudo`; `/Applications/PixelsMatters.app/Contents/MacOS/PixelsMatters --dump` prints its path.
 
 ## Good to know
 
-- The brightness keys need Accessibility access; the app asks for it only when an external monitor needs it. Without `make identity`, the app is signed ad hoc and macOS forgets that access after each rebuild, while still showing it as granted: remove PixelsMatters from the Accessibility list (or `tccutil reset Accessibility com.evariops.pixelsmatters`), then allow it again.
+- PixelsMatters makes no network request: no telemetry, no update check.
+- The brightness keys need Accessibility access; the app asks for it only when an external monitor needs it. Built from source without `make identity`, the app is signed ad hoc and macOS forgets that access after each rebuild, while still showing it as granted: remove PixelsMatters from the Accessibility list (or `tccutil reset Accessibility com.evariops.pixelsmatters`), then allow it again.
 - Some monitors rarely or never report their brightness over DDC (the LG UltraFine 6K answers now and then): PixelsMatters remembers the last level it set.
 - In a mirror set, the mirroring display only offers its brightness: its picture is the main one's.
 - Don't run BetterDisplay at the same time: both apps would fight over brightness, and BetterDisplay may rewrite the resolution overrides.

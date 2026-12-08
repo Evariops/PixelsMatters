@@ -1,7 +1,7 @@
 # Release Drafter config, read by .github/workflows/release-drafter.yml.
 #
-# Every merge to main updates a draft release. Publishing the draft creates the tag; PixelsMatters is
-# built from source, so nothing is attached to it.
+# Every merge to main updates a draft release. Publishing the draft creates the tag, and release.yml
+# attaches the DMG built from it.
 #
 # Only merged pull requests reach the notes: a commit pushed straight to main never appears. A pull
 # request is filed by its title, read as a Conventional Commits header like the commit messages,
@@ -75,7 +75,7 @@ template: |
 
   ---
 
-  **Install**: on an Apple Silicon Mac with Xcode, `make identity` once, then `make install`. See the README.
+  **Install**: download `PixelsMatters-$RESOLVED_VERSION.dmg` below, open it and drag PixelsMatters into Applications. It is attached a few minutes after the release is published. The app isn't notarized: the README says how to open it the first time.
 
   **Full Changelog**: https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
 
