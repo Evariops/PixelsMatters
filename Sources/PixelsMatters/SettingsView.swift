@@ -61,8 +61,8 @@ struct SettingsView: View {
                 ForEach(monitors.displays) { display in
                     SidebarRow(
                         icon: display.isBuiltin ? "laptopcomputer" : "display",
-                        title: display.name,
-                        subtitle: display.isMain ? "Main" : display.isMirror ? "Mirror" : nil
+                        title: Text(verbatim: display.name),
+                        subtitle: subtitle(of: display)
                     )
                     .tag(SettingsPage.display(display.identity))
                 }
@@ -70,6 +70,13 @@ struct SettingsView: View {
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
+    }
+
+    /// Not a nested ternary: the compiler leaves its inner strings out of the string catalog.
+    private func subtitle(of display: DisplayController) -> LocalizedStringResource? {
+        if display.isMain { return "Main" }
+        if display.isMirror { return "Mirror" }
+        return nil
     }
 
     @ViewBuilder private var page: some View {
@@ -92,14 +99,25 @@ struct SettingsView: View {
 
 private struct SidebarRow: View {
     let icon: String
-    let title: String
-    var subtitle: String?
+    let title: Text
+    var subtitle: LocalizedStringResource?
+
+    init(icon: String, title: LocalizedStringResource, subtitle: LocalizedStringResource? = nil) {
+        self.init(icon: icon, title: Text(title), subtitle: subtitle)
+    }
+
+    /// A row named after something of the user's, such as a display.
+    init(icon: String, title: Text, subtitle: LocalizedStringResource? = nil) {
+        self.icon = icon
+        self.title = title
+        self.subtitle = subtitle
+    }
 
     var body: some View {
         HStack(spacing: 10) {
             IconTile(systemName: icon, size: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title)
+                title
                     .font(.sans(13))
                     .lineLimit(1)
                 if let subtitle {
@@ -123,7 +141,8 @@ private struct GeneralPage: View {
             SectionLabel(title: "General")
             SettingRow(
                 "Open at login",
-                note: loginItem == .requiresApproval ? "Waiting for approval in System Settings › General › Login Items." : nil
+                note: loginItem == .requiresApproval
+                    ? "Waiting for approval in System Settings › General › Login Items & Extensions." : nil
             ) {
                 // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
                 SettingSwitch("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))

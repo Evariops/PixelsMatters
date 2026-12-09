@@ -381,14 +381,20 @@ package struct ChipMenu<Content: View>: View {
 
 /// A section's name, in small spaced capitals.
 package struct SectionLabel: View {
-    let title: String
+    let title: Text
 
-    package init(title: String) {
-        self.title = title
+    package init(title: LocalizedStringResource) {
+        self.title = Text(title)
+    }
+
+    /// A title already in the user's language.
+    package init(verbatim title: String) {
+        self.title = Text(verbatim: title)
     }
 
     package var body: some View {
-        Text(title.uppercased())
+        title
+            .textCase(.uppercase)
             .font(.mono(10.5))
             .tracking(1.3)
             .foregroundStyle(Palette.muted)
@@ -397,24 +403,33 @@ package struct SectionLabel: View {
 
 /// A line of the settings: the setting's name, a note under it if needed, and its control on the right.
 package struct SettingRow<Control: View>: View {
-    let title: String
-    var note: String?
+    let title: Text
+    var note: Text?
     @ViewBuilder let control: () -> Control
 
-    package init(_ title: String, note: String? = nil, @ViewBuilder control: @escaping () -> Control) {
-        self.title = title
-        self.note = note
+    package init(
+        _ title: LocalizedStringResource, note: LocalizedStringResource? = nil, @ViewBuilder control: @escaping () -> Control
+    ) {
+        self.title = Text(title)
+        self.note = note.map { Text($0) }
+        self.control = control
+    }
+
+    /// A row named after something of the user's, such as a folder.
+    package init(verbatim title: String, note: String? = nil, @ViewBuilder control: @escaping () -> Control) {
+        self.title = Text(verbatim: title)
+        self.note = note.map { Text(verbatim: $0) }
         self.control = control
     }
 
     package var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                title
                     .font(.sans(13))
                     .foregroundStyle(Palette.text)
                 if let note {
-                    Text(note)
+                    note
                         .font(.sans(11.5))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -428,16 +443,16 @@ package struct SettingRow<Control: View>: View {
 
 /// An on/off setting: the system switch, at the size of the settings' type.
 package struct SettingSwitch: View {
-    let title: String
+    let title: LocalizedStringResource
     @Binding var isOn: Bool
 
-    package init(_ title: String, isOn: Binding<Bool>) {
+    package init(_ title: LocalizedStringResource, isOn: Binding<Bool>) {
         self.title = title
         _isOn = isOn
     }
 
     package var body: some View {
-        Toggle(title, isOn: $isOn)
+        Toggle(isOn: $isOn) { Text(title) }
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.mini)
@@ -446,12 +461,14 @@ package struct SettingSwitch: View {
 
 /// A permission the app needs: its state, what it is for, and the button that asks for it.
 package struct PermissionRow: View {
-    let name: String
-    let purpose: String
+    let name: LocalizedStringResource
+    let purpose: LocalizedStringResource
     let isGranted: Bool
     let request: () -> Void
 
-    package init(name: String, purpose: String, isGranted: Bool, request: @escaping () -> Void) {
+    package init(
+        name: LocalizedStringResource, purpose: LocalizedStringResource, isGranted: Bool, request: @escaping () -> Void
+    ) {
         self.name = name
         self.purpose = purpose
         self.isGranted = isGranted
@@ -482,15 +499,49 @@ package struct PermissionRow: View {
     }
 }
 
+/// What keeps a module from working, said at the top of its settings page, where its shortcut
+/// leads while it can't run: without it, the page reads as if the shortcut merely opened the app.
+package struct BlockerNotice: View {
+    let message: LocalizedStringResource
+    let button: LocalizedStringResource
+    let action: () -> Void
+
+    package init(_ message: LocalizedStringResource, button: LocalizedStringResource, action: @escaping () -> Void) {
+        self.message = message
+        self.button = button
+        self.action = action
+    }
+
+    package var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.amber)
+            Text(message)
+                .font(.sans(12))
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Button(action: action) { Text(button) }
+                .buttonStyle(.flat)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(shape.fill(Palette.amber.opacity(0.1)))
+        .overlay(shape.strokeBorder(Palette.amber.opacity(0.45), lineWidth: 1))
+    }
+}
+
 /// The top of a module's settings page: its icon, name and one line on what it does, and the
 /// switch that turns it on or off.
 package struct PageHeader: View {
     let icon: String
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringResource
+    let subtitle: LocalizedStringResource
     @Binding var isOn: Bool
 
-    package init(icon: String, title: String, subtitle: String, isOn: Binding<Bool>) {
+    package init(icon: String, title: LocalizedStringResource, subtitle: LocalizedStringResource, isOn: Binding<Bool>) {
         self.icon = icon
         self.title = title
         self.subtitle = subtitle
@@ -516,10 +567,10 @@ package struct PageHeader: View {
 
 /// A group of settings under its section label.
 package struct SettingGroup<Rows: View>: View {
-    let title: String
+    let title: LocalizedStringResource
     @ViewBuilder let rows: () -> Rows
 
-    package init(_ title: String, @ViewBuilder rows: @escaping () -> Rows) {
+    package init(_ title: LocalizedStringResource, @ViewBuilder rows: @escaping () -> Rows) {
         self.title = title
         self.rows = rows
     }

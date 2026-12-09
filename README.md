@@ -64,7 +64,7 @@ make identity  # once per Mac: a local signing identity, so that macOS keeps the
 make install   # build, copy to /Applications, launch
 ```
 
-`make run` builds and launches from `build/`, `make test` runs the tests, `make lint` runs SwiftLint, `make dump` prints what the app sees for each display without changing anything. For the switcher, `make lab` opens it in an ordinary window with synthetic windows and an inspector, `make bench` times its hot paths, and `make test-allocations` checks they allocate nothing.
+`make run` builds and launches from `build/`, `make test` runs the tests, `make lint` runs SwiftLint, `make strings` gathers the app's strings into `Resources/Localizable.xcstrings` and lists those without French, `make dump` prints what the app sees for each display without changing anything. For the switcher, `make lab` opens it in an ordinary window with synthetic windows and an inspector, `make bench` times its hot paths, and `make test-allocations` checks they allocate nothing.
 
 ## Smooth resolutions
 
@@ -77,6 +77,8 @@ Each install asks for administrator approval, and the file stays root's. To undo
 ## Good to know
 
 - PixelsMatters makes no network request: no telemetry, no update check.
+- It speaks English or French, following the Mac's language.
+- Switch and Capture need Screen Recording access. macOS hands it to the app only once it reopens: accept its offer to quit and reopen PixelsMatters, or use Reopen in the settings.
 - The brightness keys need Accessibility access; the app asks for it only when an external monitor needs it. Built from source without `make identity`, the app is signed ad hoc and macOS forgets that access after each rebuild, while still showing it as granted: remove PixelsMatters from the Accessibility list (or `tccutil reset Accessibility com.evariops.pixelsmatters`), then allow it again.
 - Some monitors rarely or never report their brightness over DDC (the LG UltraFine 6K answers now and then): PixelsMatters remembers the last level it set.
 - In a mirror set, the mirroring display only offers its brightness: its picture is the main one's.

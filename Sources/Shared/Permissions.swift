@@ -79,6 +79,32 @@ package struct SystemPermissions {
         }
     }
 
+    /// Asked for since the app opened: the user may have given it in System Settings already.
+    @MainActor package static func wasRequested(_ permission: Permission) -> Bool {
+        requested.contains(permission)
+    }
+
+    /// Quits and opens the app again, for a Screen Recording grant to reach it. The new process
+    /// waits for this one to be gone: LaunchServices won't open an app still running, nor could
+    /// it register the shortcuts this one holds.
+    @MainActor package static func relaunch() {
+        let app = Bundle.main.bundleURL
+        // Under `swift run` there is no app to open again.
+        guard app.pathExtension == "app" else { return }
+        let reopen = Process()
+        reopen.executableURL = URL(filePath: "/bin/sh")
+        reopen.arguments = [
+            "-c", "while /bin/kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do /bin/sleep 0.1; done; /usr/bin/open \"$0\"",
+            app.path(percentEncoded: false),
+        ]
+        do {
+            try reopen.run()
+        } catch {
+            return
+        }
+        NSApp.terminate(nil)
+    }
+
     /// Permissions asked for in this process: macOS prompts once, System Settings comes next.
     @MainActor private static var requested: Set<Permission> = []
     private static let askedKey = "permissions.asked"

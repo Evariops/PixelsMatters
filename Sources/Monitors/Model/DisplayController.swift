@@ -135,8 +135,8 @@ package final class DisplayController: Identifiable {
         actionError = nil
     }
 
-    func fail(_ message: String) {
-        actionError = message
+    func fail(_ message: String.LocalizationValue) {
+        actionError = String(localized: message)
     }
 
     // MARK: Resolution
@@ -156,7 +156,7 @@ package final class DisplayController: Identifiable {
         Task {
             guard await Displays.apply(mode, to: id) else {
                 requestedResolutionIndex = nil
-                fail("Could not switch to \(step.width) × \(step.height)")
+                fail("Could not switch to \(String(step.width)) × \(String(step.height))")
                 return
             }
         }
@@ -206,7 +206,7 @@ package final class DisplayController: Identifiable {
 
     func setHDR(_ enabled: Bool) {
         actionError = nil
-        if !link.setHDR(enabled) { fail("Could not turn HDR \(enabled ? "on" : "off")") }
+        if !link.setHDR(enabled) { fail(enabled ? "Could not turn HDR on" : "Could not turn HDR off") }
     }
 
     // MARK: Resolution override

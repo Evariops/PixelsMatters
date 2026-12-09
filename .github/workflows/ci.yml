@@ -76,6 +76,10 @@ jobs:
       - name: Test
         run: make test
 
+      # Every string the app shows is in the catalog, in French.
+      - name: Strings
+        run: make strings
+
       # Optimized build: the switcher's zero-allocation guarantees only hold for optimized code.
       - name: Allocation tests
         run: make test-allocations

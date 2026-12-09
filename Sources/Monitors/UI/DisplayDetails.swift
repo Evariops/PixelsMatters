@@ -10,11 +10,22 @@ enum DisplayDetails {
         var value: String
         /// Where the value comes from, or what it means, under the pointer.
         var help: String?
+
+        init(label: String.LocalizationValue, value: String, help: String? = nil) {
+            self.label = String(localized: label)
+            self.value = value
+            self.help = help
+        }
     }
 
     struct Group: Hashable {
         var title: String
         var rows: [Row]
+
+        init(title: String.LocalizationValue, rows: [Row]) {
+            self.title = String(localized: title)
+            self.rows = rows
+        }
     }
 
     /// The picture, the connection, how the app drives the display, its identity: related facts share a line, so
@@ -31,13 +42,14 @@ enum DisplayDetails {
         }
         if let index = plan.currentIndex {
             let step = plan.steps[index]
-            let scale = plan.isNative(step) ? "native" : "\(plan.percent(of: step))%"
+            let scale = plan.isNative(step) ? String(localized: "native") : "\(plan.percent(of: step))%"
             picture.append(Row(label: "Looks like", value: "\(step.width) × \(step.height) · \(scale)"))
             picture.append(Row(label: "Rendered at", value: "\(step.pixelWidth) × \(step.pixelHeight) px · \(plan.sharpness(of: step).label)"))
         }
         if let rate = display.currentRefreshRate {
             let others = otherRates(current: rate, available: display.refreshRates)
-            picture.append(Row(label: "Refresh rate", value: RefreshRates.label(rate) + (others.map { " (also \($0))" } ?? "")))
+            let value = others.map { String(localized: "\(RefreshRates.label(rate)) (also \($0))") } ?? RefreshRates.label(rate)
+            picture.append(Row(label: "Refresh rate", value: value))
         }
         if let color = color(display.link) {
             picture.append(Row(label: "Color", value: color))
@@ -50,7 +62,7 @@ enum DisplayDetails {
 
         var control = [Row(label: "Brightness", value: brightness(display.brightness.control))]
         if display.isMirror {
-            control.append(Row(label: "Mirroring", value: "Shows another display's picture"))
+            control.append(Row(label: "Mirroring", value: String(localized: "Shows another display's picture")))
         } else {
             control.append(Row(label: "Override", value: override(display.overrideStatus, plan: plan, isBuiltin: display.isBuiltin)))
         }
@@ -59,14 +71,16 @@ enum DisplayDetails {
         if let manufacturer = manufacturer(vendorID: display.vendorID) {
             identity.append(Row(
                 label: "Manufacturer", value: manufacturer,
-                help: "The three-letter ID in the display's EDID, from the UEFI Forum's public registry."
+                help: String(localized: "The three-letter ID in the display's EDID, from the UEFI Forum's public registry.")
             ))
         }
         // In hexadecimal, as in the override's path. Product codes have no public registry: each manufacturer
         // numbers its own models.
         identity.append(Row(
-            label: "IDs", value: "vendor \(String(display.vendorID, radix: 16)) · product \(String(display.productID, radix: 16)) · display \(display.id)",
-            help: "Vendor and product from the EDID; the display number macOS gives the display."
+            label: "IDs",
+            value: String(
+                localized: "vendor \(String(display.vendorID, radix: 16)) · product \(String(display.productID, radix: 16)) · display \(String(display.id))"),
+            help: String(localized: "Vendor and product from the EDID; the display number macOS gives the display.")
         ))
         if display.serialNumber != 0 {
             identity.append(Row(label: "Serial", value: "\(display.serialNumber)"))
@@ -86,11 +100,15 @@ enum DisplayDetails {
     /// "10-bit · RGB (5 modes) · HDR off". HDR is told when the display has it and the mode does not say it.
     private static func color(_ link: LinkModeController) -> String? {
         guard let mode = link.currentMode else {
-            return link.hdrSupported ? (link.hdrEnabled ? "HDR on" : "HDR off") : nil
+            return link.hdrSupported ? hdr(link.hdrEnabled) : nil
         }
-        var value = link.modes.count > 1 ? "\(mode.label) (\(link.modes.count) modes)" : mode.label
-        if link.hdrSupported, !mode.isHDR { value += link.hdrEnabled ? " · HDR on" : " · HDR off" }
+        var value = link.modes.count > 1 ? String(localized: "\(mode.label) (\(link.modes.count) modes)") : mode.label
+        if link.hdrSupported, !mode.isHDR { value += " · " + hdr(link.hdrEnabled) }
         return value
+    }
+
+    private static func hdr(_ enabled: Bool) -> String {
+        enabled ? String(localized: "HDR on") : String(localized: "HDR off")
     }
 
     private static func connectionRows(_ connection: Connection, display: DisplayController) -> [Row] {
@@ -99,31 +117,38 @@ enum DisplayDetails {
             let value = [transport, connection.thunderboltBandwidth.map(Connection.gigabits)].compactMap { $0 }
             rows.append(Row(
                 label: "Connection", value: value.joined(separator: " · "),
-                help: connection.thunderboltBandwidth == nil ? nil : "The Thunderbolt link's bandwidth, shared by everything on it."
+                help: connection.thunderboltBandwidth == nil
+                    ? nil : String(localized: "The Thunderbolt link's bandwidth, shared by everything on it.")
             ))
         }
         if let device = connection.thunderboltDevice {
-            rows.append(Row(label: "Device", value: device, help: "The Thunderbolt device: the display itself, or the dock it is connected to."))
+            rows.append(Row(
+                label: "Device", value: device,
+                help: String(localized: "The Thunderbolt device: the display itself, or the dock it is connected to.")))
         }
         // Thunderbolt has no video of its own: the Mac's display engine sends DisplayPort, which Thunderbolt
         // carries in a tunnel to the display's controller.
         if let link = connection.displayPort {
             var value = "DisplayPort " + link.label(namingLanes: false)
-            var help = "The video travels as a DisplayPort signal inside the Thunderbolt link, from the Mac's display engine to the display's Thunderbolt controller: \(link.label)."
+            var help = String(
+                localized: "The video travels as a DisplayPort signal inside the Thunderbolt link, from the Mac's display engine to the display's Thunderbolt controller: \(link.label).")
             if let need = uncompressedNeed(of: display), let carried = link.gigabitsPerSecond,
                Connection.usesCompression(pixelsPerSecond: need.pixels, bitsPerPixel: need.bits, link: carried) == true {
                 let picture = need.pixels * need.bits / 1e9
                 value += " · DSC"
-                help += " DSC, Display Stream Compression: the picture needs \(Connection.gigabits(picture)) uncompressed, the link carries \(Connection.gigabits(carried))."
+                help += " " + String(
+                    localized: "DSC, Display Stream Compression: the picture needs \(Connection.gigabits(picture)) uncompressed, the link carries \(Connection.gigabits(carried)).")
             }
             rows.append(Row(label: "Video tunnel", value: value, help: help))
         }
         if let edid = connection.edid {
             // The input the display declares is the one behind its own controller: over Thunderbolt, the tunnel's
             // DisplayPort, already said above.
-            let input = connection.kind == .thunderbolt ? nil : edid.interface.map { "\($0) input" }
-            let value = [edid.version, input, edid.bitsPerColor.map { "\($0)-bit color" }].compactMap { $0 }
-            rows.append(Row(label: "EDID", value: value.joined(separator: " · "), help: "The version of the display's EDID, and what it says the display accepts."))
+            let input = connection.kind == .thunderbolt ? nil : edid.interface.map { String(localized: "\($0) input") }
+            let value = [edid.version, input, edid.bitsPerColor.map { String(localized: "\($0)-bit color") }].compactMap { $0 }
+            rows.append(Row(
+                label: "EDID", value: value.joined(separator: " · "),
+                help: String(localized: "The version of the display's EDID, and what it says the display accepts.")))
         }
         return rows
     }
@@ -147,7 +172,7 @@ enum DisplayDetails {
     nonisolated static func panel(width: Int, height: Int, isReported: Bool) -> String {
         var parts = ["\(width) × \(height) px"]
         if let name = ResolutionClass.name(width: width, height: height) { parts.append(name) }
-        if !isReported { parts.append("guessed") }
+        if !isReported { parts.append(String(localized: "guessed")) }
         return parts.joined(separator: " · ")
     }
 
@@ -169,8 +194,9 @@ enum DisplayDetails {
     nonisolated static func manufactured(week: Int, year: Int) -> String? {
         guard year > 1990 else { return nil }
         switch week {
-        case 1...54: return "Week \(week), \(year)"
-        case 255: return "Model year \(year)"
+        // As text: a localized integer takes a thousands separator.
+        case 1...54: return String(localized: "Week \(week), \(String(year))")
+        case 255: return String(localized: "Model year \(String(year))")
         default: return "\(year)"
         }
     }
@@ -184,23 +210,25 @@ enum DisplayDetails {
 
     nonisolated static func brightness(_ control: BrightnessControl) -> String {
         switch control {
-        case .detecting: "Detecting…"
-        case .displayServices: "Through macOS"
+        case .detecting: String(localized: "Detecting…")
+        case .displayServices: String(localized: "Through macOS")
         case .ddc(maximum: _, reportsLevel: true): "DDC/CI"
-        case .ddc: "DDC/CI, write-only"
-        case .software: "Software dimming"
-        case .unavailable: "None"
+        case .ddc: String(localized: "DDC/CI, write-only")
+        case .software: String(localized: "Software dimming")
+        case .unavailable: String(localized: "None")
         }
     }
 
     nonisolated static func override(_ status: ResolutionOverride.Status?, plan: ResolutionPlan, isBuiltin: Bool) -> String {
         switch status {
-        case .active?: "Installed, active"
-        case .pendingActivation?: isBuiltin ? "Installed, active after a restart" : "Installed, active once reconnected"
-        case .outdated?: "Installed, needs an update"
-        case .foreign?: "Another app's"
-        case .notInstalled?: "Not installed"
-        case nil: plan.isRetinaCapable ? "Unavailable: no native size" : "Not needed"
+        case .active?: String(localized: "Installed, active")
+        // Not ternaries: their strings would stay out of the string catalog.
+        case .pendingActivation?:
+            if isBuiltin { String(localized: "Installed, active after a restart") } else { String(localized: "Installed, active once reconnected") }
+        case .outdated?: String(localized: "Installed, needs an update")
+        case .foreign?: String(localized: "Another app's")
+        case .notInstalled?: String(localized: "Not installed")
+        case nil: if plan.isRetinaCapable { String(localized: "Unavailable: no native size") } else { String(localized: "Not needed") }
         }
     }
 }
@@ -231,7 +259,7 @@ package struct DisplayDetailsPage: View {
 
             ForEach(DisplayDetails.groups(of: display, connection: connection), id: \.self) { group in
                 VStack(alignment: .leading, spacing: 8) {
-                    SectionLabel(title: group.title)
+                    SectionLabel(verbatim: group.title)
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(group.rows, id: \.self) { row in
                             DetailRow(row: row)

@@ -10,11 +10,11 @@ enum Tool: CaseIterable, Identifiable, Sendable {
 
     var name: String {
         switch self {
-        case .select: "Select and capture"
-        case .arrow: "Arrow"
-        case .blur: "Blur"
-        case .text: "Text"
-        case .highlight: "Highlight"
+        case .select: String(localized: "Select and capture")
+        case .arrow: String(localized: "Arrow")
+        case .blur: String(localized: "Blur")
+        case .text: String(localized: "Text")
+        case .highlight: String(localized: "Highlight")
         }
     }
 

@@ -39,7 +39,7 @@ final class SwitcherView: NSView {
         // VoiceOver sees one element; the controller announces each selection.
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Window switcher")
+        setAccessibilityLabel(String(localized: "Window switcher"))
     }
 
     private static func makeLayer(device: any MTLDevice) -> CAMetalLayer {

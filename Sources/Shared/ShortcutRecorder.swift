@@ -27,7 +27,7 @@ package struct ShortcutRecorder: View {
 
     package var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            Button(isRecording ? "Press keys…" : KeyLabel.string(for: shortcut), action: toggle)
+            Button(isRecording ? String(localized: "Press keys…") : KeyLabel.string(for: shortcut), action: toggle)
                 .buttonStyle(.field(isOn: isRecording))
             if let note {
                 Text(note)
@@ -45,9 +45,9 @@ package struct ShortcutRecorder: View {
         if let hint { return hint }
         if isRecording { return nil }
         // macOS's own shortcut wins: this one would never fire.
-        if SystemShortcuts.contains(shortcut) { return "Used by macOS" }
-        if isUnavailable { return "Already used in PixelsMatters" }
-        return isShared ? "Used by another app" : nil
+        if SystemShortcuts.contains(shortcut) { return String(localized: "Used by macOS") }
+        if isUnavailable { return String(localized: "Already used in PixelsMatters") }
+        return isShared ? String(localized: "Used by another app") : nil
     }
 
     private var isRecording: Bool { monitor != nil }
@@ -71,7 +71,7 @@ package struct ShortcutRecorder: View {
         }
         let hotkey = Hotkey(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags))
         guard hotkey.isValidTrigger else {
-            hint = "Add ⌘, ⌥ or ⌃"
+            hint = String(localized: "Add ⌘, ⌥ or ⌃")
             return
         }
         shortcut = hotkey

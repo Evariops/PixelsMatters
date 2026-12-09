@@ -167,8 +167,8 @@ enum OverrideInstallError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .cancelled: "Installation cancelled."
-        case let .failed(message): "Installation failed: \(message)"
+        case .cancelled: String(localized: "Installation cancelled.")
+        case let .failed(message): String(localized: "Installation failed: \(message)")
         }
     }
 }
@@ -194,11 +194,11 @@ enum OverrideInstaller {
         try backUp(target)
 
         let script = installScript(data: data, folder: target.folder, file: target.path, checkedFolders: checkedFolders(for: target))
-        let prompt = "PixelsMatters wants to install intermediate resolutions for “\(displayName)”."
+        let prompt = String(localized: "PixelsMatters wants to install intermediate resolutions for “\(displayName)”.")
         try await runOffThePool { try runPrivileged(script, prompt: prompt) }
 
         guard FileManager.default.contents(atPath: target.path) == data else {
-            throw OverrideInstallError.failed("the file was not written")
+            throw OverrideInstallError.failed(String(localized: "the file was not written"))
         }
     }
 
@@ -301,7 +301,7 @@ enum OverrideInstaller {
     private static func runWithAuthorization(_ script: String, prompt: String, execute: ExecuteWithPrivilegesFn) throws {
         var reference: AuthorizationRef?
         guard AuthorizationCreate(nil, nil, [], &reference) == errAuthorizationSuccess, let authorization = reference else {
-            throw OverrideInstallError.failed("authorization unavailable")
+            throw OverrideInstallError.failed(String(localized: "authorization unavailable"))
         }
         defer { AuthorizationFree(authorization, [.destroyRights]) }
 
@@ -326,14 +326,14 @@ enum OverrideInstaller {
             }
         }
         if status == errAuthorizationCanceled { throw OverrideInstallError.cancelled }
-        guard status == errAuthorizationSuccess else { throw OverrideInstallError.failed("authorization denied (\(status))") }
+        guard status == errAuthorizationSuccess else { throw OverrideInstallError.failed(String(localized: "authorization denied (\(String(status)))")) }
 
         // One call per string: the macOS 26 SDK cannot infer a mapped literal here.
         let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("-c"), strdup(script), nil]
         defer { arguments.forEach { free($0) } }
         var pipe: UnsafeMutablePointer<FILE>?
         let result = arguments.withUnsafeBufferPointer { execute(authorization, "/bin/sh", [], $0.baseAddress!, &pipe) }
-        guard result == errAuthorizationSuccess else { throw OverrideInstallError.failed("could not run the installer (\(result))") }
+        guard result == errAuthorizationSuccess else { throw OverrideInstallError.failed(String(localized: "could not run the installer (\(String(result)))")) }
 
         // The tool runs asynchronously; its output closes when it exits.
         var lines: [String] = []
@@ -354,7 +354,7 @@ enum OverrideInstaller {
         let code = (exitStatus >> 8) & 0xFF
         if !exited || code != 0 {
             let message = lines.dropFirst().joined(separator: " ")
-            throw OverrideInstallError.failed(message.isEmpty ? "the installer stopped (\(exitStatus))" : message)
+            throw OverrideInstallError.failed(message.isEmpty ? String(localized: "the installer stopped (\(String(exitStatus)))") : message)
         }
     }
 

@@ -71,7 +71,7 @@ private struct BrightnessRow: View {
                     get: { (brightness.level - lowest) / (1 - lowest) },
                     set: { brightness.set(lowest + $0 * (1 - lowest)) }
                 ),
-                accessibilityTitle: "Brightness",
+                accessibilityTitle: String(localized: "Brightness"),
                 accessibilityValue: value
             )
             .disabled(!brightness.isAvailable)
@@ -88,12 +88,12 @@ private struct BrightnessRow: View {
 
     private var help: String {
         switch brightness.control {
-        case .software: "This display has no brightness control: dimmed in software."
+        case .software: String(localized: "This display has no brightness control: dimmed in software.")
         case .unavailable:
             if let preset = display.activePreset {
-                "The “\(preset.name)” preset sets the brightness."
+                String(localized: "The “\(preset.name)” preset sets the brightness.")
             } else {
-                "This display offers no way to change its brightness."
+                String(localized: "This display offers no way to change its brightness.")
             }
         case .detecting, .displayServices, .ddc: ""
         }
@@ -115,7 +115,7 @@ private struct ResolutionRow: View {
                 if plan.steps.count > 1 {
                     GlassSlider(
                         value: Binding(get: { dragFraction ?? plan.position(of: settledIndex) }, set: { dragFraction = $0 }),
-                        accessibilityTitle: "Resolution",
+                        accessibilityTitle: String(localized: "Resolution"),
                         accessibilityValue: "\(size(at: settledIndex)), \(percent(at: settledIndex))",
                         landmarks: plan.sharpPositions,
                         // One notch at a time, whatever the gap between notches.
@@ -152,7 +152,7 @@ private struct ResolutionRow: View {
 
     private func percent(at index: Int) -> String {
         let step = step(at: index)
-        return plan.isNative(step) ? "native" : "\(plan.percent(of: step))%"
+        return plan.isNative(step) ? String(localized: "native") : "\(plan.percent(of: step))%"
     }
 }
 
@@ -197,28 +197,28 @@ private struct OverrideRow: View {
 
     private var buttonTitle: String {
         switch display.overrideStatus {
-        case .foreign?: "Replace"
-        case .outdated?: "Update"
-        default: "Install"
+        case .foreign?: String(localized: "Replace")
+        case .outdated?: String(localized: "Update")
+        default: String(localized: "Install")
         }
     }
 
     private var caption: String {
-        if display.overrideError != nil { return "Installation failed" }
+        if display.overrideError != nil { return String(localized: "Installation failed") }
         switch display.overrideStatus {
-        case .foreign?: return "Resolutions from another app"
-        case .outdated?: return "Resolutions to update"
-        default: return "Intermediate resolutions"
+        case .foreign?: return String(localized: "Resolutions from another app")
+        case .outdated?: return String(localized: "Resolutions to update")
+        default: return String(localized: "Intermediate resolutions")
         }
     }
 
     private var installHelp: String {
         let action = switch display.overrideStatus {
-        case .foreign?: "Replaces the resolutions another app installed for this display with PixelsMatters' own"
-        case .outdated?: "Rewrites PixelsMatters' resolutions for this display, with the ones macOS ships for it"
-        default: "Writes PixelsMatters' resolutions to /Library/Displays, with the ones macOS ships for this display"
+        case .foreign?: String(localized: "Replaces the resolutions another app installed for this display with PixelsMatters' own")
+        case .outdated?: String(localized: "Rewrites PixelsMatters' resolutions for this display, with the ones macOS ships for it")
+        default: String(localized: "Writes PixelsMatters' resolutions to /Library/Displays, with the ones macOS ships for this display")
         }
-        return "\(action), after backing up the current file. macOS asks for administrator approval."
+        return String(localized: "\(action), after backing up the current file. macOS asks for administrator approval.")
     }
 }
 
@@ -285,7 +285,7 @@ private struct OptionsRow: View {
 
     @ViewBuilder private var trailingChips: some View {
         if link.hdrSupported {
-            Button("HDR") { display.setHDR(!link.hdrEnabled) }
+            Button { display.setHDR(!link.hdrEnabled) } label: { Text(verbatim: "HDR") }
                 .buttonStyle(.field(isOn: link.hdrEnabled))
         }
         if display.refreshRates.count > 1, let current = display.currentRefreshRate {
@@ -294,7 +294,7 @@ private struct OptionsRow: View {
     }
 
     private var presetMenu: some View {
-        ChipMenu(title: display.activePreset?.shortName ?? "Preset") {
+        ChipMenu(title: display.activePreset?.shortName ?? String(localized: "Preset")) {
             ForEach(display.presets, id: \.self) { preset in
                 Toggle(preset.name, isOn: Binding(
                     get: { preset.index == display.activePreset?.index },
@@ -309,13 +309,13 @@ private struct OptionsRow: View {
         let warning = link.warning
         return ChipMenu(title: current.label, warns: warning != nil) {
             ForEach(modes, id: \.self) { mode in
-                Toggle(mode == warning?.better ? "\(mode.label) (recommended)" : mode.label, isOn: Binding(
+                Toggle(mode == warning?.better ? String(localized: "\(mode.label) (recommended)") : mode.label, isOn: Binding(
                     get: { mode == current },
                     set: { if $0 { display.selectColorMode(mode) } }
                 ))
             }
         }
-        .help(warning.map { "\($0.message). Recommended: \($0.better.label)." } ?? "")
+        .help(warning.map { String(localized: "\($0.message). Recommended: \($0.better.label).") } ?? "")
     }
 
     private func rateMenu(current: Double) -> some View {

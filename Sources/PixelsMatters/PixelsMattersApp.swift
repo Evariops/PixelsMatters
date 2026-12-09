@@ -60,7 +60,7 @@ private struct MenuBarIcon: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .accessibilityLabel("PixelsMatters")
+            .accessibilityLabel(Text(verbatim: "PixelsMatters"))
             .onAppear {
                 let open = openSettings
                 let page = $settingsPage

@@ -462,12 +462,16 @@ extension SwitcherController {
         let armed = session.isQuitAllArmed
         let caption =
             armed
-            ? captions.caption("Click again to quit all", color: Self.alarm)
-            : quitAllHovered ? captions.caption("Quit all apps") : nil
+            ? captions.caption(Self.armedCaption, color: Self.alarm)
+            : quitAllHovered ? captions.caption(Self.quitAllCaption) : nil
         return QuitAllButton(
             rect: rect, glyph: captions.symbol("power"), caption: caption, armed: armed,
             hovered: quitAllHovered)
     }
+
+    /// Looked up once: the captions are drawn every frame.
+    private static let quitAllCaption = String(localized: "Quit all apps")
+    private static let armedCaption = String(localized: "Click again to quit all")
 
     /// The armed caption's red: the close buttons' own.
     private static let alarm = NSColor(srgbRed: 1, green: 0.373, blue: 0.341, alpha: 1)

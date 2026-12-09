@@ -96,7 +96,7 @@ struct ColorMode: Hashable, Sendable {
             case .ycbcr444: "YCbCr 4:4:4"
             case .ycbcr422: "YCbCr 4:2:2"
             case .ycbcr420: "YCbCr 4:2:0"
-            case let .other(raw): "Encoding \(raw)"
+            case let .other(raw): String(localized: "Encoding \(String(raw))")
             }
         }
     }
@@ -140,9 +140,9 @@ struct ColorMode: Hashable, Sendable {
     /// a TV usually expects it, hence the cautious wording.
     var warning: String? {
         switch (encoding, range) {
-        case (.ycbcr422, _): "YCbCr 4:2:2: colored text is less sharp"
-        case (.ycbcr420, _): "YCbCr 4:2:0: colored text is less sharp"
-        case (_, .limited): "Limited range: blacks may look washed out"
+        case (.ycbcr422, _): String(localized: "YCbCr 4:2:2: colored text is less sharp")
+        case (.ycbcr420, _): String(localized: "YCbCr 4:2:0: colored text is less sharp")
+        case (_, .limited): String(localized: "Limited range: blacks may look washed out")
         default: nil
         }
     }
@@ -155,8 +155,8 @@ struct ColorMode: Hashable, Sendable {
     }
 
     var label: String {
-        var parts = ["\(bitDepth)-bit", encoding.label]
-        if range == .limited { parts.append("limited") }
+        var parts = [String(localized: "\(bitDepth)-bit"), encoding.label]
+        if range == .limited { parts.append(String(localized: "limited")) }
         if let transfer = transfer.label { parts.append(transfer) }
         return parts.joined(separator: " · ")
     }

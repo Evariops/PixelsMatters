@@ -19,14 +19,15 @@ package enum KeyLabel {
     private static func key(_ code: UInt16) -> String {
         switch code {
         case KeyCode.tab: "⇥"
-        case KeyCode.space: "Space"
+        case KeyCode.space: String(localized: "Space")
         case KeyCode.return: "↩"
         case KeyCode.escape: "⎋"
         case KeyCode.leftArrow: "←"
         case KeyCode.rightArrow: "→"
         case KeyCode.upArrow: "↑"
         case KeyCode.downArrow: "↓"
-        default: named[Int(code)] ?? digit(code) ?? typed(by: code) ?? "Key \(code)"
+        case UInt16(kVK_Help): String(localized: "Help")
+        default: named[Int(code)] ?? digit(code) ?? typed(by: code) ?? String(localized: "Key \(String(code))")
         }
     }
 
@@ -36,7 +37,7 @@ package enum KeyLabel {
         kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
         kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17",
         kVK_F18: "F18", kVK_F19: "F19", kVK_F20: "F20", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
-        kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟", kVK_Help: "Help",
+        kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
     ]
 
     private static let digitRow: Set<Int> = [

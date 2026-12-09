@@ -1,0 +1,1982 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (%lld modes)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$lld modes)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$lld modes)"
+          }
+        }
+      }
+    },
+    "%@ (also %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (also %2$@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (aussi %2$@)"
+          }
+        }
+      }
+    },
+    "%@ (recommended)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (recommandé)"
+          }
+        }
+      }
+    },
+    "%@ at %@" : {
+      "comment" : "A capture's file name: its date, then its time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ at %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ à %2$@"
+          }
+        }
+      }
+    },
+    "%@ input" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "entrée %@"
+          }
+        }
+      }
+    },
+    "%@ needs Screen Recording access: click to allow it" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a besoin de l’accès à l’enregistrement de l’écran : cliquez pour l’autoriser"
+          }
+        }
+      }
+    },
+    "%@ × %lld lanes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ × %2$lld lanes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ × %2$lld voies"
+          }
+        }
+      }
+    },
+    "%@ × 1 lane" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ × 1 voie"
+          }
+        }
+      }
+    },
+    "%@, after backing up the current file. macOS asks for administrator approval." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, après une sauvegarde du fichier actuel. macOS demande l’accord d’un administrateur."
+          }
+        }
+      }
+    },
+    "%@. Recommended: %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@. Recommended: %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@. Recommandé : %2$@."
+          }
+        }
+      }
+    },
+    "%lld-bit color" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "couleur %lld bits"
+          }
+        }
+      }
+    },
+    "%u-bit" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%u bits"
+          }
+        }
+      }
+    },
+    "Accessibility" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessibilité"
+          }
+        }
+      }
+    },
+    "Add ⌘, ⌥ or ⌃" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoutez ⌘, ⌥ ou ⌃"
+          }
+        }
+      }
+    },
+    "Allow" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autoriser"
+          }
+        }
+      }
+    },
+    "Allowed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisé"
+          }
+        }
+      }
+    },
+    "Allowed in System Settings? macOS gives PixelsMatters the access once it reopens." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisé dans Réglages Système ? macOS donne l’accès à PixelsMatters une fois l’app rouverte."
+          }
+        }
+      }
+    },
+    "Already used in PixelsMatters" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déjà utilisé dans PixelsMatters"
+          }
+        }
+      }
+    },
+    "An area of the screen, saved and copied" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une zone de l’écran, enregistrée et copiée"
+          }
+        }
+      }
+    },
+    "Another app's" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Celles d’une autre app"
+          }
+        }
+      }
+    },
+    "Arrow" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flèche"
+          }
+        }
+      }
+    },
+    "Blur" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flou"
+          }
+        }
+      }
+    },
+    "Blur behind the switcher" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flou derrière le sélecteur"
+          }
+        }
+      }
+    },
+    "Brightness" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luminosité"
+          }
+        }
+      }
+    },
+    "Brightness keys for external displays" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touches de luminosité des écrans externes"
+          }
+        }
+      }
+    },
+    "Brings the exact window forward" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ramène la bonne fenêtre au premier plan"
+          }
+        }
+      }
+    },
+    "Built-in" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intégré"
+          }
+        }
+      }
+    },
+    "Built-in Display" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écran intégré"
+          }
+        }
+      }
+    },
+    "Capture" : {
+      "shouldTranslate" : false
+    },
+    "Capture an area" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capturer une zone"
+          }
+        }
+      }
+    },
+    "Capture can't see the screen until PixelsMatters has Screen Recording access." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture ne voit pas l’écran tant que PixelsMatters n’a pas accès à l’enregistrement de l’écran."
+          }
+        }
+      }
+    },
+    "Capture failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de la capture"
+          }
+        }
+      }
+    },
+    "Capture not saved" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture non enregistrée"
+          }
+        }
+      }
+    },
+    "Captures are saved in this folder." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les captures sont enregistrées dans ce dossier."
+          }
+        }
+      }
+    },
+    "Change…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier…"
+          }
+        }
+      }
+    },
+    "Choose" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir"
+          }
+        }
+      }
+    },
+    "Click again to quit all" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cliquez à nouveau pour tout quitter"
+          }
+        }
+      }
+    },
+    "Color" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couleur"
+          }
+        }
+      }
+    },
+    "Connection" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion"
+          }
+        }
+      }
+    },
+    "Control" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contrôle"
+          }
+        }
+      }
+    },
+    "Copied" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copié"
+          }
+        }
+      }
+    },
+    "Copied to the clipboard, but not saved in %@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Copied to the clipboard, but not saved in %1$@: %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiée dans le presse-papiers, mais pas enregistrée dans %1$@ : %2$@"
+          }
+        }
+      }
+    },
+    "Copy Diagnostics" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier le diagnostic"
+          }
+        }
+      }
+    },
+    "Could not make this the main display" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’en faire l’écran principal"
+          }
+        }
+      }
+    },
+    "Could not switch to %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de passer à %@"
+          }
+        }
+      }
+    },
+    "Could not switch to %@ × %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Could not switch to %1$@ × %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de passer en %1$@ × %2$@"
+          }
+        }
+      }
+    },
+    "Could not switch to “%@”" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de passer au préréglage « %@ »"
+          }
+        }
+      }
+    },
+    "Could not turn HDR off" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de désactiver le HDR"
+          }
+        }
+      }
+    },
+    "Could not turn HDR on" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’activer le HDR"
+          }
+        }
+      }
+    },
+    "DDC/CI, write-only" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DDC/CI, en écriture seule"
+          }
+        }
+      }
+    },
+    "DSC, Display Stream Compression: the picture needs %@ uncompressed, the link carries %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "DSC, Display Stream Compression: the picture needs %1$@ uncompressed, the link carries %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DSC, Display Stream Compression : l’image demande %1$@ sans compression, le lien en transporte %2$@."
+          }
+        }
+      }
+    },
+    "Detecting…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Détection…"
+          }
+        }
+      }
+    },
+    "Device" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appareil"
+          }
+        }
+      }
+    },
+    "Display %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écran %@"
+          }
+        }
+      }
+    },
+    "EDID" : {
+      "shouldTranslate" : false
+    },
+    "Each capture is also copied to the clipboard, ready to paste. PixelsMatters never sends it anywhere." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque capture est aussi copiée dans le presse-papiers, prête à coller. PixelsMatters ne l’envoie jamais nulle part."
+          }
+        }
+      }
+    },
+    "Encoding %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encodage %@"
+          }
+        }
+      }
+    },
+    "Every window, most recently used first" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les fenêtres, les plus récentes d’abord"
+          }
+        }
+      }
+    },
+    "Every window, to bring one forward" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les fenêtres, pour en ramener une au premier plan"
+          }
+        }
+      }
+    },
+    "Freezes the screen for the capture" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fige l’écran pour la capture"
+          }
+        }
+      }
+    },
+    "General" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Général"
+          }
+        }
+      }
+    },
+    "HDR off" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR désactivé"
+          }
+        }
+      }
+    },
+    "HDR on" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR activé"
+          }
+        }
+      }
+    },
+    "Help" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aide"
+          }
+        }
+      }
+    },
+    "Highlight" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Surligner"
+          }
+        }
+      }
+    },
+    "Hold it, press Tab to move on, release to switch" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenez-le, appuyez sur Tab pour avancer, relâchez pour basculer"
+          }
+        }
+      }
+    },
+    "IDs" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identifiants"
+          }
+        }
+      }
+    },
+    "Identity" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identité"
+          }
+        }
+      }
+    },
+    "Install" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer"
+          }
+        }
+      }
+    },
+    "Installation cancelled." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installation annulée."
+          }
+        }
+      }
+    },
+    "Installation failed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’installation"
+          }
+        }
+      }
+    },
+    "Installation failed: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Échec de l’installation : %@"
+          }
+        }
+      }
+    },
+    "Installed, active" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installées, actives"
+          }
+        }
+      }
+    },
+    "Installed, active after a restart" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installées, actives après un redémarrage"
+          }
+        }
+      }
+    },
+    "Installed, active once reconnected" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installées, actives une fois l’écran rebranché"
+          }
+        }
+      }
+    },
+    "Installed, needs an update" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installées, à mettre à jour"
+          }
+        }
+      }
+    },
+    "Intermediate resolutions" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolutions intermédiaires"
+          }
+        }
+      }
+    },
+    "Keep" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conserver"
+          }
+        }
+      }
+    },
+    "Key %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touche %@"
+          }
+        }
+      }
+    },
+    "Limited range: blacks may look washed out" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plage limitée : les noirs peuvent paraître délavés"
+          }
+        }
+      }
+    },
+    "Look" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apparence"
+          }
+        }
+      }
+    },
+    "Looks like" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ressemble à"
+          }
+        }
+      }
+    },
+    "MAIN" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PRINCIPAL"
+          }
+        }
+      }
+    },
+    "Made" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fabrication"
+          }
+        }
+      }
+    },
+    "Main" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Principal"
+          }
+        }
+      }
+    },
+    "Main display" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écran principal"
+          }
+        }
+      }
+    },
+    "Make this the main display" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En faire l’écran principal"
+          }
+        }
+      }
+    },
+    "Manufacturer" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fabricant"
+          }
+        }
+      }
+    },
+    "Mirror" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recopie"
+          }
+        }
+      }
+    },
+    "Mirroring" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recopie"
+          }
+        }
+      }
+    },
+    "Model year %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modèle %@"
+          }
+        }
+      }
+    },
+    "Monitors" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrans"
+          }
+        }
+      }
+    },
+    "Needs Accessibility" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande l’accès Accessibilité"
+          }
+        }
+      }
+    },
+    "Needs Screen Recording access" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande l’accès à l’enregistrement de l’écran"
+          }
+        }
+      }
+    },
+    "No %@ mode at this resolution" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun mode à %@ dans cette résolution"
+          }
+        }
+      }
+    },
+    "None" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun"
+          }
+        }
+      }
+    },
+    "Not installed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non installées"
+          }
+        }
+      }
+    },
+    "Not needed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inutiles"
+          }
+        }
+      }
+    },
+    "Nothing leaves your Mac. Windows are captured only while the switcher is open." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ne quitte votre Mac. Les fenêtres ne sont capturées que pendant que le sélecteur est ouvert."
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Désactivé"
+          }
+        }
+      }
+    },
+    "Open at login" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir à l’ouverture de session"
+          }
+        }
+      }
+    },
+    "Open the folder in the Finder" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir le dossier dans le Finder"
+          }
+        }
+      }
+    },
+    "Open the switcher" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir le sélecteur"
+          }
+        }
+      }
+    },
+    "Override" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolutions ajoutées"
+          }
+        }
+      }
+    },
+    "Panel" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalle"
+          }
+        }
+      }
+    },
+    "Permissions" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisations"
+          }
+        }
+      }
+    },
+    "Permissions, shortcut, and why each window is shown or not: app names, no window title." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisations, raccourci, et pourquoi chaque fenêtre est montrée ou non : noms d’apps, aucun titre de fenêtre."
+          }
+        }
+      }
+    },
+    "Picture" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image"
+          }
+        }
+      }
+    },
+    "PixelsMatters can't write in %@: choose another folder." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PixelsMatters ne peut pas écrire dans %@ : choisissez un autre dossier."
+          }
+        }
+      }
+    },
+    "PixelsMatters wants to install intermediate resolutions for “%@”." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PixelsMatters veut installer des résolutions intermédiaires pour « %@ »."
+          }
+        }
+      }
+    },
+    "Preset" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Préréglage"
+          }
+        }
+      }
+    },
+    "Press keys…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapez le raccourci…"
+          }
+        }
+      }
+    },
+    "Preview the selected window" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu de la fenêtre sélectionnée"
+          }
+        }
+      }
+    },
+    "Quit" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter"
+          }
+        }
+      }
+    },
+    "Quit all apps" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter toutes les apps"
+          }
+        }
+      }
+    },
+    "Rate %lld, lanes %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rate %1$lld, lanes %2$lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Débit %1$lld, voies %2$lld"
+          }
+        }
+      }
+    },
+    "Reconnect to activate the resolutions" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rebranchez l’écran pour activer les résolutions"
+          }
+        }
+      }
+    },
+    "Refresh rate" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taux de rafraîchissement"
+          }
+        }
+      }
+    },
+    "Rendered at" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rendu en"
+          }
+        }
+      }
+    },
+    "Reopen" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rouvrir"
+          }
+        }
+      }
+    },
+    "Replace" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer"
+          }
+        }
+      }
+    },
+    "Replace ⌘-Tab" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplacer ⌘-Tab"
+          }
+        }
+      }
+    },
+    "Replaces the resolutions another app installed for this display with PixelsMatters' own" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remplace les résolutions qu’une autre app a installées pour cet écran par celles de PixelsMatters"
+          }
+        }
+      }
+    },
+    "Resolution" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolution"
+          }
+        }
+      }
+    },
+    "Resolutions from another app" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolutions d’une autre app"
+          }
+        }
+      }
+    },
+    "Resolutions to update" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolutions à mettre à jour"
+          }
+        }
+      }
+    },
+    "Restart to activate the resolutions" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redémarrez pour activer les résolutions"
+          }
+        }
+      }
+    },
+    "Revert" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rétablir"
+          }
+        }
+      }
+    },
+    "Reverting in %lld s" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rétablissement dans %lld s"
+          }
+        }
+      }
+    },
+    "Reverting…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rétablissement…"
+          }
+        }
+      }
+    },
+    "Rewrites PixelsMatters' resolutions for this display, with the ones macOS ships for it" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réécrit les résolutions de PixelsMatters pour cet écran, avec celles que macOS fournit pour lui"
+          }
+        }
+      }
+    },
+    "Saved to" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrées dans"
+          }
+        }
+      }
+    },
+    "Screen Recording" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement de l’écran"
+          }
+        }
+      }
+    },
+    "Select and capture" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélectionner et capturer"
+          }
+        }
+      }
+    },
+    "Serial" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "N° de série"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglages"
+          }
+        }
+      }
+    },
+    "Shortcut" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raccourci"
+          }
+        }
+      }
+    },
+    "Show" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher"
+          }
+        }
+      }
+    },
+    "Shows another display's picture" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiche l’image d’un autre écran"
+          }
+        }
+      }
+    },
+    "Software dimming" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atténuation logicielle"
+          }
+        }
+      }
+    },
+    "Space" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espace"
+          }
+        }
+      }
+    },
+    "Switch" : {
+      "shouldTranslate" : false
+    },
+    "Switch can't show the windows until PixelsMatters has Screen Recording access." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch ne peut pas montrer les fenêtres tant que PixelsMatters n’a pas accès à l’enregistrement de l’écran."
+          }
+        }
+      }
+    },
+    "Text" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texte"
+          }
+        }
+      }
+    },
+    "The Thunderbolt device: the display itself, or the dock it is connected to." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appareil Thunderbolt : l’écran lui-même, ou le dock auquel il est branché."
+          }
+        }
+      }
+    },
+    "The Thunderbolt link's bandwidth, shared by everything on it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La bande passante du lien Thunderbolt, partagée par tout ce qui y est branché."
+          }
+        }
+      }
+    },
+    "The capture couldn't be encoded." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La capture n’a pas pu être encodée."
+          }
+        }
+      }
+    },
+    "The capture couldn't be made." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La capture n’a pas pu être créée."
+          }
+        }
+      }
+    },
+    "The screen couldn't be captured: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’écran n’a pas pu être capturé : %@"
+          }
+        }
+      }
+    },
+    "The screen couldn't be captured: its display was not found." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’écran n’a pas pu être capturé : il est introuvable."
+          }
+        }
+      }
+    },
+    "The screen freezes: mark it up if you like, then drag over the area or click a window's edge" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’écran se fige : annotez-le si vous voulez, puis faites glisser sur la zone ou cliquez sur le bord d’une fenêtre"
+          }
+        }
+      }
+    },
+    "The screen took too long to be captured. Try again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La capture de l’écran a pris trop de temps. Réessayez."
+          }
+        }
+      }
+    },
+    "The three-letter ID in the display's EDID, from the UEFI Forum's public registry." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’identifiant de trois lettres de l’EDID de l’écran, d’après le registre public de l’UEFI Forum."
+          }
+        }
+      }
+    },
+    "The version of the display's EDID, and what it says the display accepts." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La version de l’EDID de l’écran, et ce qu’il dit que l’écran accepte."
+          }
+        }
+      }
+    },
+    "The video travels as a DisplayPort signal inside the Thunderbolt link, from the Mac's display engine to the display's Thunderbolt controller: %@." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La vidéo circule en signal DisplayPort dans le lien Thunderbolt, du moteur d’affichage du Mac au contrôleur Thunderbolt de l’écran : %@."
+          }
+        }
+      }
+    },
+    "The “%@” preset sets the brightness." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le préréglage « %@ » fixe la luminosité."
+          }
+        }
+      }
+    },
+    "This display has no brightness control: dimmed in software." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet écran n’a pas de réglage de luminosité : il est assombri par logiciel."
+          }
+        }
+      }
+    },
+    "This display offers no way to change its brightness." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet écran ne permet pas de changer sa luminosité."
+          }
+        }
+      }
+    },
+    "Through macOS" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par macOS"
+          }
+        }
+      }
+    },
+    "Thunderbolt 3 or 4, USB4" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thunderbolt 3 ou 4, USB4"
+          }
+        }
+      }
+    },
+    "USB-C, DisplayPort Alt Mode" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "USB-C, mode alternatif DisplayPort"
+          }
+        }
+      }
+    },
+    "Unavailable: no native size" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indisponibles : pas de taille native"
+          }
+        }
+      }
+    },
+    "Update" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mettre à jour"
+          }
+        }
+      }
+    },
+    "Used by another app" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisé par une autre app"
+          }
+        }
+      }
+    },
+    "Used by macOS" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisé par macOS"
+          }
+        }
+      }
+    },
+    "Vendor and product from the EDID; the display number macOS gives the display." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fabricant et produit d’après l’EDID ; le numéro que macOS donne à l’écran."
+          }
+        }
+      }
+    },
+    "Version" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version"
+          }
+        }
+      }
+    },
+    "Video tunnel" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tunnel vidéo"
+          }
+        }
+      }
+    },
+    "Virtual display" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écran virtuel"
+          }
+        }
+      }
+    },
+    "Waiting for approval in System Settings › General › Login Items & Extensions." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d’approbation dans Réglages Système › Général › Ouverture et extensions."
+          }
+        }
+      }
+    },
+    "Week %lld, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Week %1$lld, %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Semaine %1$lld, %2$@"
+          }
+        }
+      }
+    },
+    "Where it is, behind the switcher" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À sa place, derrière le sélecteur"
+          }
+        }
+      }
+    },
+    "Window switcher" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sélecteur de fenêtres"
+          }
+        }
+      }
+    },
+    "Window titles and thumbnails" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titres et vignettes des fenêtres"
+          }
+        }
+      }
+    },
+    "Writes PixelsMatters' resolutions to /Library/Displays, with the ones macOS ships for this display" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrit les résolutions de PixelsMatters dans /Library/Displays, avec celles que macOS fournit pour cet écran"
+          }
+        }
+      }
+    },
+    "YCbCr 4:2:0: colored text is less sharp" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YCbCr 4:2:0 : le texte en couleur est moins net"
+          }
+        }
+      }
+    },
+    "YCbCr 4:2:2: colored text is less sharp" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "YCbCr 4:2:2 : le texte en couleur est moins net"
+          }
+        }
+      }
+    },
+    "authorization denied (%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autorisation refusée (%@)"
+          }
+        }
+      }
+    },
+    "authorization unavailable" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "autorisation indisponible"
+          }
+        }
+      }
+    },
+    "blurry" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "flou"
+          }
+        }
+      }
+    },
+    "could not run the installer (%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "impossible de lancer l’installation (%@)"
+          }
+        }
+      }
+    },
+    "guessed" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "estimation"
+          }
+        }
+      }
+    },
+    "limited" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limitée"
+          }
+        }
+      }
+    },
+    "macOS needs Accessibility access so that F1/F2 adjust the display under the pointer." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS demande l’accès Accessibilité pour que F1/F2 règlent l’écran sous le pointeur."
+          }
+        }
+      }
+    },
+    "macOS reads display overrides at startup." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ne lit les résolutions ajoutées qu’au démarrage."
+          }
+        }
+      }
+    },
+    "macOS reads display overrides when a display connects: unplug it and plug it back in." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ne lit les résolutions ajoutées qu’au branchement d’un écran : débranchez-le puis rebranchez-le."
+          }
+        }
+      }
+    },
+    "macOS returned no image." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS n’a renvoyé aucune image."
+          }
+        }
+      }
+    },
+    "native" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "native"
+          }
+        }
+      }
+    },
+    "sharp" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "net"
+          }
+        }
+      }
+    },
+    "softened" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "adouci"
+          }
+        }
+      }
+    },
+    "the file was not written" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le fichier n’a pas été écrit"
+          }
+        }
+      }
+    },
+    "the installer stopped (%@)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’installation s’est arrêtée (%@)"
+          }
+        }
+      }
+    },
+    "vendor %@ · product %@ · display %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "vendor %1$@ · product %2$@ · display %3$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fabricant %1$@ · produit %2$@ · écran %3$@"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

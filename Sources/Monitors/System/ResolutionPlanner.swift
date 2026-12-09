@@ -97,9 +97,9 @@ enum Sharpness: Sendable {
 
     var label: String {
         switch self {
-        case .sharp: "sharp"
-        case .softened: "softened"
-        case .blurry: "blurry"
+        case .sharp: String(localized: "sharp")
+        case .softened: String(localized: "softened")
+        case .blurry: String(localized: "blurry")
         }
     }
 }

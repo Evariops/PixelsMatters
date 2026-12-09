@@ -20,6 +20,17 @@ package struct CaptureSettingsPage: View {
             PageHeader(
                 icon: "camera.viewfinder", title: "Capture",
                 subtitle: "An area of the screen, saved and copied", isOn: $capture.isEnabled)
+            if capture.needsScreenRecording {
+                if capture.askedScreenRecording {
+                    BlockerNotice(
+                        "Allowed in System Settings? macOS gives PixelsMatters the access once it reopens.",
+                        button: "Reopen", action: SystemPermissions.relaunch)
+                } else {
+                    BlockerNotice(
+                        "Capture can't see the screen until PixelsMatters has Screen Recording access.",
+                        button: "Allow", action: capture.requestScreenRecording)
+                }
+            }
             if let failure = capture.failure {
                 Label(failure.detail, systemImage: "exclamationmark.triangle")
                     .font(.sans(11.5))
@@ -35,7 +46,7 @@ package struct CaptureSettingsPage: View {
             }
             .disabled(!capture.isEnabled)
             SettingGroup("Saved to") {
-                SettingRow(capture.folder.lastPathComponent, note: capture.folder.abbreviatedPath) {
+                SettingRow(verbatim: capture.folder.lastPathComponent, note: capture.folder.abbreviatedPath) {
                     HStack(spacing: 6) {
                         Button("Show", action: capture.showFolder)
                             .buttonStyle(.flat)
@@ -75,8 +86,8 @@ package struct CaptureSettingsPage: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Captures are saved in this folder."
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Captures are saved in this folder.")
         let folder = capture.folder
         panel.directoryURL = FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
             ? folder : folder.deletingLastPathComponent()
