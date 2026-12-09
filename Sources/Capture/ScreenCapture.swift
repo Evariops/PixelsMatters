@@ -34,6 +34,9 @@ package final class ScreenCapture {
     /// Where captures are saved. Created when the first one lands.
     private(set) var folder: URL
     private(set) var hasScreenRecording: Bool
+    /// Asked for since the app opened, by Capture or Switch: given in System Settings, it still
+    /// waits for the app to reopen.
+    private(set) var askedScreenRecording = false
     /// Why the last capture went wrong, until one goes right.
     package private(set) var failure: Failure?
 
@@ -176,6 +179,8 @@ package final class ScreenCapture {
     /// the Finder.
     package func refresh() {
         hasScreenRecording = dependencies.hasScreenRecording()
+        let asked = SystemPermissions.wasRequested(.screenRecording)
+        if asked != askedScreenRecording { askedScreenRecording = asked }
         if shortcutShared || shortcutUnavailable {
             registered = nil
             applyShortcut()

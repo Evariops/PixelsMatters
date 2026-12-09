@@ -77,6 +77,7 @@ Each install asks for administrator approval, and the file stays root's. To undo
 ## Good to know
 
 - PixelsMatters makes no network request: no telemetry, no update check.
+- Switch and Capture need Screen Recording access. macOS hands it to the app only once it reopens: accept its offer to quit and reopen PixelsMatters, or use Reopen in the settings.
 - The brightness keys need Accessibility access; the app asks for it only when an external monitor needs it. Built from source without `make identity`, the app is signed ad hoc and macOS forgets that access after each rebuild, while still showing it as granted: remove PixelsMatters from the Accessibility list (or `tccutil reset Accessibility com.evariops.pixelsmatters`), then allow it again.
 - Some monitors rarely or never report their brightness over DDC (the LG UltraFine 6K answers now and then): PixelsMatters remembers the last level it set.
 - In a mirror set, the mirroring display only offers its brightness: its picture is the main one's.

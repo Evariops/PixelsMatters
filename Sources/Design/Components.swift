@@ -482,6 +482,40 @@ package struct PermissionRow: View {
     }
 }
 
+/// What keeps a module from working, said at the top of its settings page, where its shortcut
+/// leads while it can't run: without it, the page reads as if the shortcut merely opened the app.
+package struct BlockerNotice: View {
+    let message: LocalizedStringResource
+    let button: LocalizedStringResource
+    let action: () -> Void
+
+    package init(_ message: LocalizedStringResource, button: LocalizedStringResource, action: @escaping () -> Void) {
+        self.message = message
+        self.button = button
+        self.action = action
+    }
+
+    package var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.amber)
+            Text(message)
+                .font(.sans(12))
+                .foregroundStyle(Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Button(action: action) { Text(button) }
+                .buttonStyle(.flat)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(shape.fill(Palette.amber.opacity(0.1)))
+        .overlay(shape.strokeBorder(Palette.amber.opacity(0.45), lineWidth: 1))
+    }
+}
+
 /// The top of a module's settings page: its icon, name and one line on what it does, and the
 /// switch that turns it on or off.
 package struct PageHeader: View {

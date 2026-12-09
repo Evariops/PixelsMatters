@@ -51,6 +51,9 @@ package final class WindowSwitcher {
     /// Another app registered the trigger too: it may get the key instead, or both react.
     private(set) var triggerShared = false
     private(set) var permissions = SystemPermissions().currentState()
+    /// Screen Recording asked for since the app opened, by Switch or Capture: given in System
+    /// Settings, it still waits for the app to reopen.
+    private(set) var askedScreenRecording = false
 
     /// On, but without Screen Recording the switcher has nothing to show.
     package var needsScreenRecording: Bool { isEnabled && !permissions.screenRecording }
@@ -98,6 +101,8 @@ package final class WindowSwitcher {
     /// menu or the settings shown). A trigger shared with another app is tried for alone
     /// again: the other may have let go of it since.
     package func refreshPermissions() {
+        let asked = SystemPermissions.wasRequested(.screenRecording)
+        if asked != askedScreenRecording { askedScreenRecording = asked }
         let retry = triggerShared
         if retry { registeredTrigger = nil }
         if !updatePermissions(), retry { applyInputs() }

@@ -20,6 +20,17 @@ package struct CaptureSettingsPage: View {
             PageHeader(
                 icon: "camera.viewfinder", title: "Capture",
                 subtitle: "An area of the screen, saved and copied", isOn: $capture.isEnabled)
+            if capture.needsScreenRecording {
+                if capture.askedScreenRecording {
+                    BlockerNotice(
+                        "Allowed in System Settings? macOS gives PixelsMatters the access once it reopens.",
+                        button: "Reopen", action: SystemPermissions.relaunch)
+                } else {
+                    BlockerNotice(
+                        "Capture can't see the screen until PixelsMatters has Screen Recording access.",
+                        button: "Allow", action: capture.requestScreenRecording)
+                }
+            }
             if let failure = capture.failure {
                 Label(failure.detail, systemImage: "exclamationmark.triangle")
                     .font(.sans(11.5))

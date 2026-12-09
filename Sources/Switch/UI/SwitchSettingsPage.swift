@@ -18,6 +18,17 @@ package struct SwitchSettingsPage: View {
             PageHeader(
                 icon: "rectangle.on.rectangle.angled", title: "Switch",
                 subtitle: "Every window, most recently used first", isOn: $switcher.isEnabled)
+            if switcher.needsScreenRecording {
+                if switcher.askedScreenRecording {
+                    BlockerNotice(
+                        "Allowed in System Settings? macOS gives PixelsMatters the access once it reopens.",
+                        button: "Reopen", action: SystemPermissions.relaunch)
+                } else {
+                    BlockerNotice(
+                        "Switch can't show the windows until PixelsMatters has Screen Recording access.",
+                        button: "Allow", action: { switcher.request(.screenRecording) })
+                }
+            }
             SettingGroup("Shortcut") {
                 SettingRow("Open the switcher", note: "Hold it, press Tab to move on, release to switch") {
                     ShortcutRecorder(
