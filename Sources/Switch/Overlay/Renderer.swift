@@ -113,11 +113,15 @@ final class SwitcherRenderer {
         target?.storeAction = .store
     }
 
-    func render(_ frame: RenderFrame, in layer: CAMetalLayer) {
-        guard !frame.canvas.isEmpty, let drawable = layer.nextDrawable() else { return }
-        guard let commands = encode(frame, into: drawable.texture) else { return }
-        commands.present(drawable)
-        commands.commit()
+    /// `true` once the frame has a drawable: the layer's frames before the last are done.
+    @discardableResult
+    func render(_ frame: RenderFrame, in layer: CAMetalLayer) -> Bool {
+        guard !frame.canvas.isEmpty, let drawable = layer.nextDrawable() else { return false }
+        if let commands = encode(frame, into: drawable.texture) {
+            commands.present(drawable)
+            commands.commit()
+        }
+        return true
     }
 
     #if BENCH

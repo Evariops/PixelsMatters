@@ -59,14 +59,26 @@ final class SwitcherController {
     /// so that drawing, and every pointer move, allocates nothing.
     private var displayed: [Tile] = []
     private var frameTiles: [RenderTile] = []
+    /// What the live thumbnails drawn by the last frames read, a slot per frame, held until
+    /// the GPU is done with it: a stream reuses the buffers released. The layer has two
+    /// drawables, so once a frame has one, the frame two before it is done: between frames,
+    /// only the last two are held. No more: a video's tile draws each of its frames, and a
+    /// stream has four buffers — holding them all, it stalls.
+    private var drawnBackings: [[AnyObject]] = Array(repeating: [], count: 3)
+    private var drawnFrame = 0
     private let selectionPreview = SelectionPreview()
     private var previewSchedule = PreviewSchedule()
     private var previewTasks: [WindowID: Task<Void, Never>] = [:]
     /// Full-size captures: the selection's and the next window's (each weighs tens of MB).
-    private var previewCaptures: [WindowID: WindowPreview] = [:]
+    private var previewCaptures: [WindowID: SurfaceCapture] = [:]
     /// The capture on screen, and its window, held while its layer shows it: SCK reuses
     /// released buffers.
-    private var shownPreview: (id: WindowID, capture: WindowPreview)?
+    private var shownPreview: (id: WindowID, capture: SurfaceCapture)?
+    /// The capture the shown one replaced, held until the next lands: the screen may still be
+    /// drawing it.
+    private var replacedPreview: SurfaceCapture?
+    /// The window whose preview is kept live (see `keepLive`).
+    private var liveID: WindowID?
     /// Windows whose close is under way: a second click on the button waits for the first.
     private var closing: Set<WindowID> = []
     /// Bumped by each prewarm, so that an older one still running stops.
@@ -160,14 +172,18 @@ final class SwitcherController {
         }
         for task in previewTasks.values { task.cancel() }
         previewTasks.removeAll()
+        // `cancel` below stops the preview's stream with the others.
+        liveID = nil
         previewCaptures.removeAll()
         shownPreview = nil
+        replacedPreview = nil
         selectionPreview.close()
         view.releaseCanvas()
         thumbnails.cancel()
         session.close()
         // The textures go with the switcher; the storage stays for the next open.
         frameTiles.removeAll(keepingCapacity: true)
+        for index in drawnBackings.indices { drawnBackings[index].removeAll(keepingCapacity: true) }
         host?.dismiss()
         onChange()
         if host?.isPersistent == false, prewarms {
@@ -407,10 +423,14 @@ extension SwitcherController {
         view.place(panel: layout.panel)
         updateDisplayed()
         frameTiles.removeAll(keepingCapacity: true)
+        drawnFrame = (drawnFrame + 1) % drawnBackings.count
+        drawnBackings[drawnFrame].removeAll(keepingCapacity: true)
         // One per tile laid out: none when the viewport has no room for them.
         for index in displayed.indices {
             let window = windows[index]
-            let thumbnail = thumbnails.thumbnail(for: window.id)?.texture
+            let captured = thumbnails.thumbnail(for: window.id)
+            if let backing = captured?.backing { drawnBackings[drawnFrame].append(backing) }
+            let thumbnail = captured?.texture
             // Rasterised for the tile at rest: the lift only moves it, never redraws it.
             let label = labels.label(
                 for: window, maxAspect: layout.tiles[index].labelMaxAspect, budget: &budget)
@@ -432,7 +452,10 @@ extension SwitcherController {
             return
         }
         #endif
-        renderer.render(frame, in: view.metalLayer)
+        if renderer.render(frame, in: view.metalLayer) {
+            // This frame got its drawable: the one two before it is done.
+            drawnBackings[(drawnFrame + 1) % drawnBackings.count].removeAll(keepingCapacity: true)
+        }
     }
 
     private func quitAllButton(_ rect: Rect) -> QuitAllButton {
@@ -471,14 +494,28 @@ extension SwitcherController {
     /// On-screen windows only: the window server renders nothing for the others. Sized in
     /// pixels of the screen the switcher opens on.
     private func thumbnailRequests(scale: CGFloat) -> [ThumbnailRequest] {
-        let scale = Float(scale)
-        return zip(session.windows, session.layout.tiles)
+        zip(session.windows, session.layout.tiles)
             .compactMap { window, tile in
-                guard window.isOnScreen else { return nil }
-                return ThumbnailRequest(
-                    id: window.id, pixelWidth: Int(tile.frame.width * scale),
-                    pixelHeight: Int(tile.frame.height * scale), windowAspect: window.aspectRatio)
+                window.isOnScreen ? Self.request(window, tile, scale: scale) : nil
             }
+    }
+
+    /// The thumbnail of window `id`'s tile, as captured at the open.
+    private func thumbnailRequest(for id: WindowID) -> ThumbnailRequest? {
+        guard let index = session.windows.firstIndex(where: { $0.id == id }),
+            index < session.layout.tiles.count
+        else { return nil }
+        return Self.request(
+            session.windows[index], session.layout.tiles[index], scale: view.backingScale)
+    }
+
+    private static func request(
+        _ window: WindowDescriptor, _ tile: Tile, scale: CGFloat
+    ) -> ThumbnailRequest {
+        let scale = Float(scale)
+        return ThumbnailRequest(
+            id: window.id, pixelWidth: Int(tile.frame.width * scale),
+            pixelHeight: Int(tile.frame.height * scale), windowAspect: window.aspectRatio)
     }
 }
 
@@ -486,8 +523,8 @@ extension SwitcherController {
 
 extension SwitcherController {
     /// Shows each selection, captured at full size, where its window is (see
-    /// `PreviewSchedule`). Nothing is moved: the preview is drawn below the switcher, and the
-    /// real windows keep their order whatever is picked.
+    /// `PreviewSchedule`), then keeps it live. Nothing is moved: the preview is drawn below the
+    /// switcher, and the real windows keep their order whatever is picked.
     private func updatePreview(_ dt: Double) {
         guard host?.previewsWindows == true else { return }
         switch previewSchedule.advance(by: dt, selected: session.selectedID) {
@@ -502,6 +539,7 @@ extension SwitcherController {
     /// and a few pixels off. A selection that can't be previewed takes it down.
     private func showPreview(of id: WindowID?) {
         guard let id, let window = previewable(id) else {
+            stopLive()
             shownPreview = nil
             selectionPreview.showNothing()
             return
@@ -535,13 +573,49 @@ extension SwitcherController {
         }
     }
 
-    private func show(_ capture: WindowPreview, of window: WindowDescriptor) {
+    private func show(_ capture: SurfaceCapture, of window: WindowDescriptor) {
+        replacedPreview = shownPreview?.capture
         shownPreview = (window.id, capture)
         selectionPreview.show(capture.surface, over: window.frame)
+        refreshTile(window.id, from: capture)
+        keepLive(window.id)
         // Tab goes to the next window: capture it ahead, and keep only these two.
         guard let next = windowAfter(window.id) else { return }
         previewCaptures = previewCaptures.filter { $0.key == window.id || $0.key == next }
         capturePreview(of: next)
+    }
+
+    /// The shown window's stream turns full size and feeds the preview — and, scaled down on
+    /// the GPU, its tile — with each frame that changed: a video plays in both at its own
+    /// rate, a still window costs 2 frames a second (see `WindowStreams`). Until the stream
+    /// runs, the preview keeps its one-shot capture.
+    private func keepLive(_ id: WindowID) {
+        guard liveID != id else { return }
+        liveID = id
+        thumbnails.setPreviewed(id) { [weak self] capture in self?.liveFrame(capture, of: id) }
+    }
+
+    private func liveFrame(_ capture: SurfaceCapture, of id: WindowID) {
+        guard session.isVisible, session.selectedID == id, shownPreview?.id == id,
+            liveID == id
+        else { return }
+        replacedPreview = shownPreview?.capture
+        shownPreview = (id, capture)
+        previewCaptures[id] = capture
+        selectionPreview.update(capture.surface)
+        refreshTile(id, from: capture)
+    }
+
+    /// The selection's tile follows its preview: the same capture, scaled down on the GPU,
+    /// rather than a capture of its own.
+    private func refreshTile(_ id: WindowID, from capture: SurfaceCapture) {
+        guard let request = thumbnailRequest(for: id) else { return }
+        thumbnails.update(from: capture, fitting: request, session: session.openCount)
+    }
+
+    private func stopLive() {
+        liveID = nil
+        thumbnails.setPreviewed(nil, onFrame: nil)
     }
 
     /// The window is gone: its capture neither stays on screen nor is kept.
@@ -549,6 +623,7 @@ extension SwitcherController {
         previewCaptures[id] = nil
         previewTasks.removeValue(forKey: id)?.cancel()
         guard shownPreview?.id == id else { return }
+        stopLive()
         shownPreview = nil
         selectionPreview.showNothing()
     }

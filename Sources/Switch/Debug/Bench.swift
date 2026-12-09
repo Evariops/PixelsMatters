@@ -156,8 +156,9 @@ package enum Bench {
         }
     }
 
-    /// Real captures of this Mac's on-screen windows: wall time until the last one lands, and
-    /// the process's CPU time (the work runs on background threads).
+    /// An open's thumbnails of this Mac's on-screen windows — the streams' first frames, and
+    /// screenshots past their cap: wall time until every tile has one, and the process's CPU
+    /// time (the work runs on background threads).
     private static func capture(device: any MTLDevice, system: SystemWindowSource) {
         if let filter, !"capture".contains(filter) { return }
         let windows = system.snapshot().windows.filter(\.isOnScreen)
@@ -174,44 +175,51 @@ package enum Bench {
         }
         var walls: [Double] = []
         var cpus: [Double] = []
-        for round in 0..<(1 + 5 * repeats) {
-            let start = thumbnails.version
+        let rounds = 1 + 5 * repeats
+        let fresh = { (round: Int) in
+            requests.filter { thumbnails.thumbnail(for: $0.id)?.session == round }.count
+        }
+        for round in 0..<rounds {
             let cpu = processCPU()
             let wall = DispatchTime.now().uptimeNanoseconds
             thumbnails.refresh(requests, session: round)
             let deadline = Date().addingTimeInterval(5)
-            while thumbnails.version - start < requests.count, Date() < deadline {
+            while fresh(round) < requests.count, Date() < deadline {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.001))
             }
             guard round > 0 else { continue }  // warm-up
             walls.append(Double(DispatchTime.now().uptimeNanoseconds - wall) / 1e6)
             cpus.append((processCPU() - cpu) * 1e3)
         }
-        preview(thumbnails, of: windows)
-        let landed = requests.filter { thumbnails.thumbnail(for: $0.id) != nil }.count
+        let landed = fresh(rounds - 1)
+        // The streams would skew what comes next.
+        thumbnails.cancel()
         print(
             row(
                 "capture \(landed)/\(requests.count): wall", value: median(walls), unit: "ms",
                 allocs: nil))
         print(row("capture: process CPU", value: median(cpus), unit: "ms", allocs: nil))
-    }
-
-    /// The selection's preview: the largest on-screen window captured at full size, wall
-    /// time until it lands.
-    private static func preview(
-        _ thumbnails: ScreenCaptureThumbnails, of windows: [WindowDescriptor]
-    ) {
         let area = { (window: WindowDescriptor) in window.frame.width * window.frame.height }
         guard let largest = windows.max(by: { area($0) < area($1) }) else { return }
+        preview(thumbnails, of: largest)
+        let busiest = live(thumbnails, requests, windows, previewing: nil)
+        live(thumbnails, requests, windows, previewing: largest)
+        if let busiest, busiest.id != largest.id {
+            live(thumbnails, requests, windows, previewing: busiest)
+        }
+    }
+
+    /// The selection's preview at its first show: the largest on-screen window captured at
+    /// full size, wall time until it lands.
+    private static func preview(_ thumbnails: ScreenCaptureThumbnails, of window: WindowDescriptor) {
         var walls: [Double] = []
         var size = "none"
         for _ in 0..<(1 + 5 * repeats) {
             let wall = DispatchTime.now().uptimeNanoseconds
             var done = false
             Task {
-                if let preview = await thumbnails.preview(of: largest.id) {
-                    let surface = preview.surface
-                    size = "\(IOSurfaceGetWidth(surface))×\(IOSurfaceGetHeight(surface))"
+                if let preview = await thumbnails.preview(of: window.id) {
+                    size = "\(preview.surface.width)×\(preview.surface.height)"
                 }
                 done = true
             }
@@ -222,6 +230,109 @@ package enum Bench {
             row(
                 "preview \(size) px: wall", value: median(Array(walls.dropFirst())), unit: "ms",
                 allocs: nil))
+    }
+
+    /// The switcher held open: a stream per window, `window` previewed at full size and its
+    /// tile scaled from its frames, as the controller does. Once the streams have started and
+    /// told the moving windows from the still ones (1.5 s), over 5 s: the frames received and
+    /// the tiles updated per second, the windows updated most, the preview's frames and how
+    /// evenly they come, the process's CPU and memory. Returns the window whose stream got the
+    /// most frames.
+    @discardableResult
+    private static func live(
+        _ thumbnails: ScreenCaptureThumbnails, _ requests: [ThumbnailRequest],
+        _ windows: [WindowDescriptor], previewing window: WindowDescriptor?
+    ) -> WindowDescriptor? {
+        let seconds = 5.0
+        let session = -2
+        let request = requests.first { $0.id == window?.id }
+        var previewFrames = 0
+        var previewTimes: [Double] = []
+        let footprint = memoryFootprint()
+        let clock = Date.now.formatted(date: .omitted, time: .standard)
+        print("live, \(window.map { "previewing \($0.appName)" } ?? "no preview"), from \(clock):")
+        thumbnails.resetFirstLive()
+        let opened = Double(DispatchTime.now().uptimeNanoseconds) / 1e6
+        thumbnails.refresh(requests, session: session)
+        if let window {
+            thumbnails.setPreviewed(window.id) { capture in
+                previewFrames += 1
+                previewTimes.append(Double(DispatchTime.now().uptimeNanoseconds) / 1e6)
+                if let request { thumbnails.update(from: capture, fitting: request, session: session) }
+            }
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        let frames = thumbnails.frameCount
+        let reconfigurations = thumbnails.reconfigurationCount
+        let version = thumbnails.version
+        let counts = thumbnails.updateCounts
+        let cpu = processCPU()
+        previewFrames = 0
+        previewTimes.removeAll()
+        // Sampled every 100 ms: often enough for a peak, too rarely to weigh on the CPU measured.
+        var peak = footprint
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            peak = max(peak, memoryFootprint())
+            RunLoop.main.run(until: min(end, Date().addingTimeInterval(0.1)))
+        }
+        let cpuPercent = (processCPU() - cpu) / seconds * 100
+        let updates = thumbnails.updateCounts.map { id, count in (id, count - counts[id, default: 0]) }
+        let rate = { (count: Int) in Double(count) / seconds }
+        let census = thumbnails.streamCensus
+        for stream in census.sorted(by: { $0.changes > $1.changes }) {
+            let app = windows.first { $0.id == stream.id }?.appName ?? "?"
+            print("    stream \(app): \(stream.frames) frames, \(stream.changes) pace changes, now \(stream.rate)")
+        }
+        for (id, count) in updates.sorted(by: { $0.1 > $1.1 }).prefix(5) {
+            let app = windows.first { $0.id == id }?.appName ?? "?"
+            print(row("  tile: \(app)", value: rate(count), unit: "/s", allocs: nil))
+        }
+        print(
+            row(
+                "live \(requests.count): frames received", value: rate(thumbnails.frameCount - frames),
+                unit: "/s", allocs: nil))
+        print(
+            row(
+                "live: pace changes", value: rate(thumbnails.reconfigurationCount - reconfigurations),
+                unit: "/s", allocs: nil))
+        print(
+            row(
+                "live: tiles updated", value: rate(thumbnails.version - version), unit: "/s",
+                allocs: nil))
+        print(
+            row(
+                "live: preview frames", value: rate(previewFrames), unit: "/s",
+                allocs: nil))
+        let gaps = zip(previewTimes.dropFirst(), previewTimes).map { $0 - $1 }.sorted()
+        if !gaps.isEmpty {
+            print(row("live: preview gap, median", value: gaps[gaps.count / 2], unit: "ms", allocs: nil))
+            print(row("live: preview gap, p90", value: gaps[gaps.count * 9 / 10], unit: "ms", allocs: nil))
+            print(row("live: preview gap, max", value: gaps[gaps.count - 1], unit: "ms", allocs: nil))
+        }
+        if let first = thumbnails.firstLiveTimes.min(by: { $0.value < $1.value }) {
+            let app = windows.first { $0.id == first.key }?.appName ?? "?"
+            print(row("live: first live tile (\(app))", value: first.value - opened, unit: "ms", allocs: nil))
+        }
+        print(row("live: process CPU", value: cpuPercent, unit: "%", allocs: nil))
+        print(row("live: memory added, peak", value: peak - footprint, unit: "MB", allocs: nil))
+        thumbnails.cancel()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))  // the streams wind down
+        let busiest = census.max { $0.frames < $1.frames }
+        return windows.first { $0.id == busiest?.id }
+    }
+
+    /// The process's physical footprint, in MB.
+    private static func memoryFootprint() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS ? Double(info.phys_footprint) / 1e6 : 0
     }
 
     // MARK: Measuring
