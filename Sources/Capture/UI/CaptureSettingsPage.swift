@@ -46,7 +46,7 @@ package struct CaptureSettingsPage: View {
             }
             .disabled(!capture.isEnabled)
             SettingGroup("Saved to") {
-                SettingRow(capture.folder.lastPathComponent, note: capture.folder.abbreviatedPath) {
+                SettingRow(verbatim: capture.folder.lastPathComponent, note: capture.folder.abbreviatedPath) {
                     HStack(spacing: 6) {
                         Button("Show", action: capture.showFolder)
                             .buttonStyle(.flat)
@@ -86,8 +86,8 @@ package struct CaptureSettingsPage: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Captures are saved in this folder."
+        panel.prompt = String(localized: "Choose")
+        panel.message = String(localized: "Captures are saved in this folder.")
         let folder = capture.folder
         panel.directoryURL = FileManager.default.fileExists(atPath: folder.path(percentEncoded: false))
             ? folder : folder.deletingLastPathComponent()

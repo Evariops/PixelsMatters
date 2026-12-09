@@ -85,14 +85,14 @@ private struct Footer: View {
                 .padding(.trailing, FooterButtons.width + FooterButtons.inset * 2)
             if monitors.needsKeysPermission {
                 Notice(
-                    icon: "keyboard", text: "Brightness keys for external displays",
-                    help: "macOS needs Accessibility access so that F1/F2 adjust the display under the pointer."
+                    icon: "keyboard", text: String(localized: "Brightness keys for external displays"),
+                    help: String(localized: "macOS needs Accessibility access so that F1/F2 adjust the display under the pointer.")
                 ) { monitors.requestKeysPermission() }
             }
             // Until a capture goes right: one that wasn't saved must not pass for one that was.
             if let failure = capture.failure {
                 Notice(
-                    icon: "exclamationmark.triangle", text: failure.summary, help: failure.detail, button: "Show"
+                    icon: "exclamationmark.triangle", text: failure.summary, help: failure.detail, button: String(localized: "Show")
                 ) { capture.openSettings() }
             }
             HStack(spacing: 6) {
@@ -130,6 +130,17 @@ private struct ModuleChip: View {
     let help: String
     let action: () -> Void
 
+    init(
+        name: LocalizedStringResource, shortcut: String, needsSetup: Bool, help: LocalizedStringResource,
+        action: @escaping () -> Void
+    ) {
+        self.name = String(localized: name)
+        self.shortcut = shortcut
+        self.needsSetup = needsSetup
+        self.help = String(localized: help)
+        self.action = action
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -144,9 +155,9 @@ private struct ModuleChip: View {
         }
         .buttonStyle(.flat)
         .fixedSize()
-        .help(needsSetup ? "\(name) needs Screen Recording access: click to allow it" : "\(help) (\(shortcut))")
+        .help(needsSetup ? String(localized: "\(name) needs Screen Recording access: click to allow it") : "\(help) (\(shortcut))")
         .accessibilityLabel(name)
-        .accessibilityHint(needsSetup ? "Needs Screen Recording access" : help)
+        .accessibilityHint(needsSetup ? String(localized: "Needs Screen Recording access") : help)
     }
 }
 
@@ -156,7 +167,7 @@ private struct Notice: View {
     let icon: String
     let text: String
     let help: String
-    var button = "Allow"
+    var button = String(localized: "Allow")
     let action: () -> Void
 
     var body: some View {
@@ -191,7 +202,7 @@ private struct FooterButtons: View {
 
     var body: some View {
         HStack(spacing: Self.spacing) {
-            RoundButton(name: "Settings", shortcut: ",", onHover: hover) {
+            RoundButton(name: String(localized: "Settings"), shortcut: ",", onHover: hover) {
                 // An accessory app's windows open behind the frontmost app unless it is activated.
                 NSApp.activate()
                 openSettings()
@@ -200,7 +211,7 @@ private struct FooterButtons: View {
                 Image(systemName: "gearshape")
                     .font(.system(size: 13))
             }
-            RoundButton(name: "Quit", shortcut: "q", hoverTint: Palette.danger, onHover: hover) {
+            RoundButton(name: String(localized: "Quit"), shortcut: "q", hoverTint: Palette.danger, onHover: hover) {
                 NSApp.terminate(nil)
             } symbol: {
                 PowerSymbol()

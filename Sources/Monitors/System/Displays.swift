@@ -30,12 +30,12 @@ enum Displays {
     }
 
     static func name(of display: CGDirectDisplayID) -> String {
-        if CGDisplayIsBuiltin(display) != 0 { return "Built-in Display" }
+        if CGDisplayIsBuiltin(display) != 0 { return String(localized: "Built-in Display") }
         let screen = NSScreen.screens.first {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display
         }
         // A mirror's secondary has no screen of its own: its EDID name, as CoreDisplay localizes it.
-        return screen?.localizedName ?? productName(of: display) ?? "Display \(display)"
+        return screen?.localizedName ?? productName(of: display) ?? String(localized: "Display \(String(display))")
     }
 
     private static func productName(of display: CGDirectDisplayID) -> String? {

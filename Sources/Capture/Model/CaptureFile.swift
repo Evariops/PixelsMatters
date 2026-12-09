@@ -1,15 +1,16 @@
 import Foundation
 
 /// Where a capture lands: `Capture 2026-12-05 at 21.52.03.png` in the chosen folder, as macOS
-/// names its own screenshots, with ` (2)` and up when several land in the same second.
+/// names its own screenshots (`à` rather than `at` in French), with ` (2)` and up when several
+/// land in the same second.
 enum CaptureFile {
     static func name(for date: Date, attempt: Int = 1, timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-        let stamp = String(
-            format: "%04ld-%02ld-%02ld at %02ld.%02ld.%02ld", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
-            parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
+        let day = String(format: "%04ld-%02ld-%02ld", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        let time = String(format: "%02ld.%02ld.%02ld", parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
+        let stamp = String(localized: "\(day) at \(time)", comment: "A capture's file name: its date, then its time")
         return attempt > 1 ? "Capture \(stamp) (\(attempt)).png" : "Capture \(stamp).png"
     }
 

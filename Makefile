@@ -16,7 +16,7 @@ BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
 
 DMG := build/PixelsMatters-$(VERSION).dmg
 
-.PHONY: app dmg run install test test-allocations lint dump lab bench clean identity
+.PHONY: app dmg run install test test-allocations lint strings dump lab bench clean identity
 
 app:
 	swift build -c release
@@ -25,6 +25,8 @@ app:
 	cp "$$(swift build -c release --show-bin-path)/PixelsMatters" $(APP)/Contents/MacOS/
 	cp Resources/Info.plist $(APP)/Contents/
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/
+	@# The French strings, in fr.lproj, shown on a Mac in French; the English ones are the sources' own.
+	xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP)/Contents/Resources
 	plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist
 	plutil -replace CFBundleVersion -string "$(BUILD)" $(APP)/Contents/Info.plist
 	codesign --force --sign "$(SIGN)" $(APP)
@@ -70,6 +72,23 @@ test-allocations:
 # SwiftLint as CI runs it: a warning fails (.swiftlint.yml says which rules are off, and why).
 lint:
 	swiftlint lint --strict
+
+# The strings the app shows, gathered from a release build into the catalog `make app` compiles (`#if DEBUG` code
+# stays out). Built from scratch: an incremental build lists only the files it recompiles, and the sync would drop
+# the others' strings. Fails on a string without French or one the sources no longer use: see to them in the
+# catalog (Xcode edits it too), then run it again.
+strings:
+	rm -rf .build/strings .build/strings-data
+	mkdir -p .build/strings-data
+	swift build -c release --scratch-path .build/strings -Xswiftc -emit-localized-strings \
+		-Xswiftc -emit-localized-strings-path -Xswiftc "$(CURDIR)/.build/strings-data"
+	xcrun xcstringstool sync Resources/Localizable.xcstrings --stringsdata .build/strings-data/*.stringsdata
+	@issues=$$(jq -r '.strings | to_entries[] | \
+		if .value.extractionState == "stale" then "No longer in the sources: \(.key)" \
+		elif .value.shouldTranslate == false then empty \
+		elif .value.localizations.fr.stringUnit.state != "translated" then "No French: \(.key)" \
+		else empty end' Resources/Localizable.xcstrings); \
+	if [ -n "$$issues" ]; then echo "$$issues"; exit 1; fi
 
 # What the app sees for each display (read-only).
 dump:

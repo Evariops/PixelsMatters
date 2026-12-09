@@ -375,8 +375,8 @@ package final class ScreenCapture {
         case noPNG
     }
 
-    private func fail(_ summary: String, _ detail: String) {
-        failure = Failure(summary: summary, detail: detail)
+    private func fail(_ summary: String.LocalizationValue, _ detail: String.LocalizationValue) {
+        failure = Failure(summary: String(localized: summary), detail: String(localized: detail))
         dependencies.alert()
     }
 

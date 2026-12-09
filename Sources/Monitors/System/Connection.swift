@@ -87,10 +87,15 @@ struct DisplayPortLink: Equatable, Sendable {
     func label(namingLanes: Bool) -> String {
         var parts: [String] = []
         if let rateName, let laneCount {
-            let lanes = namingLanes ? " \(laneCount == 1 ? "lane" : "lanes")" : ""
-            parts.append("\(rateName) × \(laneCount)\(lanes)")
+            if !namingLanes {
+                parts.append("\(rateName) × \(laneCount)")
+            } else if laneCount == 1 {
+                parts.append(String(localized: "\(rateName) × 1 lane"))
+            } else {
+                parts.append(String(localized: "\(rateName) × \(laneCount) lanes"))
+            }
         } else {
-            parts.append("Rate \(rateCode), lanes \(laneCode)")
+            parts.append(String(localized: "Rate \(rateCode), lanes \(laneCode)"))
         }
         if let gigabitsPerSecond { parts.append(Connection.gigabits(gigabitsPerSecond)) }
         return parts.joined(separator: " · ")
@@ -123,13 +128,13 @@ struct Connection: Equatable, Sendable {
 
     var transportName: String? {
         switch kind {
-        case .builtIn?: "Built-in"
+        case .builtIn?: String(localized: "Built-in")
         case .thunderbolt?: Self.thunderboltName(speedCode: thunderboltSpeedCode)
-        case .usbC?: "USB-C, DisplayPort Alt Mode"
+        case .usbC?: String(localized: "USB-C, DisplayPort Alt Mode")
         case .hdmi?: "HDMI"
         case .displayPort?: "DisplayPort"
         case .airPlay?: "AirPlay"
-        case .virtual?: "Virtual display"
+        case .virtual?: String(localized: "Virtual display")
         case nil: nil
         }
     }
@@ -138,7 +143,7 @@ struct Connection: Equatable, Sendable {
     static func thunderboltName(speedCode: Int?) -> String {
         switch speedCode {
         case 2?: "Thunderbolt 5"
-        case 4?: "Thunderbolt 3 or 4, USB4"
+        case 4?: String(localized: "Thunderbolt 3 or 4, USB4")
         case 8?: "USB4, 20 Gb/s"
         default: "Thunderbolt"
         }

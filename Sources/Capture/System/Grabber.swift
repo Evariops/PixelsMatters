@@ -105,5 +105,5 @@ final class Grabber {
 enum GrabError: Error, CustomStringConvertible {
     case noImage
 
-    var description: String { "macOS returned no image." }
+    var description: String { String(localized: "macOS returned no image.") }
 }
