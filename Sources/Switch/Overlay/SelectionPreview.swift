@@ -51,6 +51,13 @@ final class SelectionPreview {
         }
     }
 
+    /// A newer capture of the window shown: same place, new pixels.
+    func update(_ contents: IOSurface) {
+        for screen in screens where !screen.window.isHidden {
+            screen.window.layer?.contents = contents
+        }
+    }
+
     /// No window shown: the selection can't be previewed.
     func showNothing() {
         for screen in screens { clear(screen.window) }
@@ -99,6 +106,9 @@ final class SelectionPreview {
             backing: .buffered, defer: true)
         // Just below the switcher's panel (`.popUpMenu`), above everything else.
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
+        // Not opaque, the panel leaves the window under it visible to the window server: its
+        // app keeps drawing, so the live preview plays. Opaque, it would make the window
+        // occluded, and browsers stop drawing occluded windows.
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
