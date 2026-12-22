@@ -30,10 +30,12 @@ struct EmphasisTests {
     func noGlide() {
         var emphasis = Emphasis()
         emphasis.snap(to: 1)
-        #expect(emphasis.advance(by: .infinity, toward: 2))
+        let moved = emphasis.advance(by: .infinity, toward: 2)
+        #expect(moved)
         #expect(emphasis.value(for: 2) == 1)
         #expect(emphasis.value(for: 1) == 0)
-        #expect(!emphasis.advance(by: .infinity, toward: 2))
+        let movedAgain = emphasis.advance(by: .infinity, toward: 2)
+        #expect(!movedAgain)
     }
 
     @Test("the motion does not depend on the frame rate")
