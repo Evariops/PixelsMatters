@@ -26,6 +26,16 @@ struct EmphasisTests {
         #expect(emphasis.value(for: 1) == 0)
     }
 
+    @Test("with less motion asked for, a new selection is there at once")
+    func noGlide() {
+        var emphasis = Emphasis()
+        emphasis.snap(to: 1)
+        #expect(emphasis.advance(by: .infinity, toward: 2))
+        #expect(emphasis.value(for: 2) == 1)
+        #expect(emphasis.value(for: 1) == 0)
+        #expect(!emphasis.advance(by: .infinity, toward: 2))
+    }
+
     @Test("the motion does not depend on the frame rate")
     func frameRateIndependent() {
         var fast = Emphasis()

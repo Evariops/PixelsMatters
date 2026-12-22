@@ -100,7 +100,8 @@ lab:
 
 # The switcher's hot paths timed, and their allocations counted, on this Mac's windows. FILTER=capture for one.
 bench:
-	swift run -c release --scratch-path .build/bench -Xswiftc -DBENCH PixelsMatters --bench $(FILTER)
+	swift run -c release --scratch-path .build/bench -Xswiftc -DBENCH -Xswiftc -enable-testing PixelsMatters \
+		--bench $(FILTER)
 
 clean:
 	rm -rf .build build

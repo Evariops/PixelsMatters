@@ -2,6 +2,9 @@ import Capture
 import Monitors
 import Switch
 import SwiftUI
+#if DEBUG || BENCH
+import SwitchLab
+#endif
 
 @main
 struct PixelsMattersApp: App {
@@ -29,7 +32,7 @@ struct PixelsMattersApp: App {
         #if DEBUG
         if CommandLine.arguments.contains("--lab") {
             // Once the app has launched: the lab is a window.
-            DispatchQueue.main.async { switcher.showLab() }
+            DispatchQueue.main.async { Lab.open() }
         }
         #endif
     }

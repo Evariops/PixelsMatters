@@ -1,6 +1,7 @@
 #if BENCH
 import AppKit
 import Metal
+@testable import Switch
 
 /// `make bench`: the switcher's hot paths timed and their heap allocations counted, in a release build.
 /// System scenarios read this Mac's real windows (and capture them, with Screen Recording);

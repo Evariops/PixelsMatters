@@ -11,7 +11,7 @@ let package = Package(
         // The app: the menu bar panel and the settings window, around the modules below.
         .executableTarget(
             name: "PixelsMatters",
-            dependencies: ["Design", "Monitors", "Switch", "Capture"],
+            dependencies: ["Design", "Monitors", "Switch", "SwitchLab", "Capture"],
             swiftSettings: settings
         ),
         // Brightness, resolution, color and main display, per connected display.
@@ -24,6 +24,12 @@ let package = Package(
         .target(
             name: "Switch",
             dependencies: ["Design", "Shared"],
+            swiftSettings: settings
+        ),
+        // The switcher's lab (`make lab`) and bench (`make bench`): empty in the app that ships.
+        .target(
+            name: "SwitchLab",
+            dependencies: ["Switch"],
             swiftSettings: settings
         ),
         // Screenshots: an area of the screen, saved to a folder and copied to the clipboard.
@@ -47,7 +53,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SwitchTests",
-            dependencies: ["Switch", "Shared"],
+            dependencies: ["Switch", "SwitchLab", "Shared"],
             swiftSettings: settings
         ),
         .testTarget(
