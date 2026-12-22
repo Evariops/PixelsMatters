@@ -9,7 +9,8 @@ import QuartzCore
 final class CaptureView: NSView, NSTextFieldDelegate {
     let screen: FrozenScreen
     var tool: () -> Tool = { .select }
-    var onChoose: (Selection) -> Void = { _ in }
+    /// The area, and the window it is when one was picked by its edge.
+    var onChoose: (Selection, ScreenWindow?) -> Void = { _, _ in }
     var onCancel: () -> Void = {}
     /// A press, before anything else: text being typed on any screen becomes a mark.
     var onPress: () -> Void = {}
@@ -27,9 +28,9 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     private var start: CGPoint?
     private var selection: Selection?
     /// The window whose edge the pointer is on: outlined, and captured on a click.
-    private var hoveredWindow: CGRect?
+    private var hoveredWindow: ScreenWindow?
     /// The window outlined when the press began: captured if it ends without a drag.
-    private var pressedWindow: CGRect?
+    private var pressedWindow: ScreenWindow?
     private var editor: NSTextField?
     /// Off once the selection is made: clicks during the flash land nowhere, rather than in
     /// the apps hidden under the frozen screen.
@@ -174,7 +175,7 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     /// The window whose edge is under `point` outlined, the rest of the screen shaded. With the
     /// selection tool only, between presses, off the toolbar.
     private func hover(at point: CGPoint?) {
-        var window: CGRect?
+        var window: ScreenWindow?
         if let point, isInteractive, start == nil, tool() == .select, !isOverToolbar(point) {
             window = screen.windows.window(byEdgeAt: point)
         }
@@ -185,9 +186,10 @@ final class CaptureView: NSView, NSTextFieldDelegate {
     }
 
     /// The whole of `window` on this screen, as captured.
-    private func selection(around window: CGRect) -> Selection? {
-        Selection(
-            from: window.origin, to: CGPoint(x: window.maxX, y: window.maxY), in: bounds.size, scale: screen.scale)
+    private func selection(around window: ScreenWindow) -> Selection? {
+        let frame = window.frame
+        return Selection(
+            from: frame.origin, to: CGPoint(x: frame.maxX, y: frame.maxY), in: bounds.size, scale: screen.scale)
     }
 
     // MARK: Mouse
@@ -223,8 +225,8 @@ final class CaptureView: NSView, NSTextFieldDelegate {
             layout(area, pointer: end)
         case .arrow:
             setDraft(.arrow(from: start, to: end))
-        case .blur:
-            setDraft(.blur(area?.rect ?? .zero))
+        case .blackout:
+            setDraft(.blackout(area?.rect ?? .zero))
         case .highlight:
             setDraft(.highlight(area?.rect ?? .zero))
         case .text:
@@ -253,12 +255,13 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         guard dragTool == .select else { return }
         // A click selects the window whose edge it is on, and elsewhere nothing: the
         // overlay waits for a drag.
-        guard let selection = selection ?? pressed.flatMap(selection(around:)) else { return }
+        let dragged = selection
+        guard let area = dragged ?? pressed.flatMap(selection(around:)) else { return }
         // Gone whether the overlay takes it or not: a slip is simply forgotten.
         self.selection = nil
         hoveredWindow = nil
         layout(nil, pointer: .zero)
-        onChoose(selection)
+        onChoose(area, dragged == nil ? pressed : nil)
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -278,14 +281,14 @@ final class CaptureView: NSView, NSTextFieldDelegate {
         if let draft {
             draft.annotation = annotation
         } else {
-            let layer = AnnotationLayer(annotation: annotation, screen: screen)
+            let layer = AnnotationLayer(annotation: annotation, scale: screen.scale)
             markLayer.addSublayer(layer)
             draft = layer
         }
     }
 
     private func add(_ annotation: Annotation) {
-        let layer = AnnotationLayer(annotation: annotation, screen: screen)
+        let layer = AnnotationLayer(annotation: annotation, scale: screen.scale)
         markLayer.addSublayer(layer)
         marks.append(layer)
         annotations.append(annotation)
@@ -443,27 +446,24 @@ final class AnnotationLayer: CALayer {
     var annotation: Annotation {
         didSet { update() }
     }
-    /// The screen the mark is on: blur marks show its pixels, blurred.
-    private let screen: FrozenScreen?
 
     static var noAnimations: [String: any CAAction] {
         ["position": NSNull(), "bounds": NSNull(), "frame": NSNull(), "hidden": NSNull(), "contents": NSNull(),
          "opacity": NSNull()]
     }
 
-    init(annotation: Annotation, screen: FrozenScreen) {
+    /// `scale`: the pixels per point of the screen the mark is on.
+    init(annotation: Annotation, scale: CGFloat) {
         self.annotation = annotation
-        self.screen = screen
         super.init()
-        contentsScale = screen.scale
+        contentsScale = scale
         actions = Self.noAnimations
         update()
     }
 
     override init(layer: Any) {
         let other = layer as? AnnotationLayer
-        annotation = other?.annotation ?? .blur(.zero)
-        screen = other?.screen
+        annotation = other?.annotation ?? .blackout(.zero)
         super.init(layer: layer)
     }
 
@@ -475,13 +475,12 @@ final class AnnotationLayer: CALayer {
     }
 
     override func draw(in context: CGContext) {
-        guard let screen else { return }
         // Screen points from the top-left corner, y down, as `Markup` draws.
         if !contentsAreFlipped() {
             context.translateBy(x: 0, y: bounds.height)
             context.scaleBy(x: 1, y: -1)
         }
         context.translateBy(x: -frame.minX, y: -frame.minY)
-        Markup.draw(annotation, in: context, screen: screen)
+        Markup.draw(annotation, in: context, scale: contentsScale)
     }
 }

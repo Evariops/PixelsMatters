@@ -33,10 +33,10 @@ struct ToolbarTests {
         #expect(CaptureToolbar.tool(atX: 24, width: 208) == .select)
         #expect(CaptureToolbar.tool(atX: 43, width: 208) == .select)
         #expect(CaptureToolbar.tool(atX: 45, width: 208) == .arrow)
-        #expect(CaptureToolbar.tool(atX: 104, width: 208) == .blur)
+        #expect(CaptureToolbar.tool(atX: 104, width: 208) == .blackout)
         #expect(CaptureToolbar.tool(atX: 207, width: 208) == .highlight)
         #expect(CaptureToolbar.buttonCenter(of: .select, width: 208) == 24)
-        #expect(CaptureToolbar.buttonCenter(of: .blur, width: 208) == 104)
+        #expect(CaptureToolbar.buttonCenter(of: .blackout, width: 208) == 104)
     }
 
     @Test("the hint sits under the hovered button, above it when the toolbar is at the bottom")
@@ -44,7 +44,7 @@ struct ToolbarTests {
         let screen = CGSize(width: 1728, height: 1117)
         let hint = CGSize(width: 90, height: 24)
         let top = CGRect(x: 1000, y: 30, width: 208, height: 36)
-        #expect(CaptureOverlay.hintOrigin(size: hint, under: .blur, toolbar: top, in: screen) == CGPoint(x: 1059, y: 72))
+        #expect(CaptureOverlay.hintOrigin(size: hint, under: .blackout, toolbar: top, in: screen) == CGPoint(x: 1059, y: 72))
         let bottom = CGRect(x: 760, y: 1117 - 36 - 28, width: 208, height: 36)
         #expect(CaptureOverlay.hintOrigin(size: hint, under: .select, toolbar: bottom, in: screen).y == CGFloat(1053 - 6 - 24))
         // Near the right edge, kept on the screen.

@@ -4,10 +4,11 @@ import Observation
 import Shared
 import SwiftUI
 
-/// The area chosen, and the display it is on.
+/// The area chosen, the display it is on, and the window it is, when one was picked by its edge.
 struct Choice: Sendable {
     let selection: Selection
     let display: CGDirectDisplayID
+    var window: ScreenWindow?
 }
 
 /// The tool in hand, shared by the screens and the toolbar.
@@ -126,7 +127,7 @@ final class CaptureOverlay {
             // frozen screen, megabytes of it, after the overlay goes.
             let display = view.screen.display
             view.tool = { [tools] in tools.tool }
-            view.onChoose = { [weak self] selection in self?.choose(selection, on: display) }
+            view.onChoose = { [weak self] selection, window in self?.choose(selection, window, on: display) }
             view.onCancel = { [weak self] in self?.onCancel() }
             view.onPress = { [weak self] in self?.commitText() }
             view.onAnnotate = { [weak self] in self?.history.append(index) }
@@ -321,10 +322,10 @@ final class CaptureOverlay {
         screens[index].view.removeLastAnnotation()
     }
 
-    private func choose(_ selection: Selection, on display: CGDirectDisplayID) {
+    private func choose(_ selection: Selection, _ window: ScreenWindow?, on display: CGDirectDisplayID) {
         // A slip of the pointer would throw the marks away for a capture of a few pixels.
         if !history.isEmpty, selection.isSlip { return }
-        onChoose(Choice(selection: selection, display: display))
+        onChoose(Choice(selection: selection, display: display, window: window))
     }
 
     // MARK: Keys
@@ -397,9 +398,12 @@ final class CaptureOverlay {
         for screen in screens { screen.view.clear() }
     }
 
-    /// The flash over the area captured, then the overlay goes.
+    /// The flash over the area captured, then the overlay goes; at once for someone who asked
+    /// macOS for less motion (System Settings › Accessibility), whom a flash is hard on too.
     func flash(_ choice: Choice, completion: @escaping () -> Void) {
-        guard let view = screens.first(where: { $0.view.screen.display == choice.display })?.view else {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+            let view = screens.first(where: { $0.view.screen.display == choice.display })?.view
+        else {
             completion()
             return
         }
