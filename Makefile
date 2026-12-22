@@ -16,7 +16,7 @@ BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
 
 DMG := build/PixelsMatters-$(VERSION).dmg
 
-.PHONY: app dmg run install test test-allocations lint strings dump lab bench clean identity
+.PHONY: app dmg run install test coverage test-allocations lint strings dump lab bench clean identity
 
 app:
 	swift build -c release
@@ -65,7 +65,23 @@ install: app
 
 # Warnings fail the build: the code has none, keep it that way.
 test:
-	swift test -Xswiftc -warnings-as-errors
+	swift test --enable-code-coverage -Xswiftc -warnings-as-errors
+
+# The share of each module's lines that `make test` ran, as a Markdown table. Views and calls into macOS count too:
+# the number is there to be watched, not to be reached.
+define COVERAGE_TABLE
+[.data[0].files[] | select(.filename | startswith($$root))
+  | {module: (.filename | ltrimstr($$root) | split("/")[0]), lines: .summary.lines}]
+| group_by(.module)[]
+| {module: .[0].module, covered: (map(.lines.covered) | add), count: (map(.lines.count) | add)}
+| "| \(.module) | \(.covered * 100 / .count | floor)% | \(.covered) / \(.count) |"
+endef
+export COVERAGE_TABLE
+
+coverage:
+	@echo '| Module | Lines tested | |'
+	@echo '|---|---:|---:|'
+	@jq -r --arg root "$(CURDIR)/Sources/" "$$COVERAGE_TABLE" "$$(swift test --show-codecov-path)"
 
 # The switcher's hot paths allocate nothing; the counts hold for optimized code only.
 test-allocations:
