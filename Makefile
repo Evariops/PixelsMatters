@@ -29,7 +29,9 @@ app:
 	xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP)/Contents/Resources
 	plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist
 	plutil -replace CFBundleVersion -string "$(BUILD)" $(APP)/Contents/Info.plist
-	codesign --force --sign "$(SIGN)" $(APP)
+	@# Hardened runtime: no other process can inject code into the app, nor read its memory. It holds the Accessibility
+	@# and Screen Recording permissions, which injected code would get too.
+	codesign --force --options runtime --sign "$(SIGN)" $(APP)
 
 # What a release ships: the app next to a link to /Applications, with the app's icon on the volume.
 # Not `hdiutil makehybrid`: it gives every file Finder info, which a drag to /Applications carries along
@@ -43,7 +45,8 @@ dmg: app
 	hdiutil create -quiet -volname PixelsMatters -srcfolder build/dmg -fs HFS+ -format UDRW build/dmg-rw.dmg
 	@# Mounted: the volume takes the icon (-srcfolder drops the flag), and the app is checked as users get it.
 	mnt=$$(mktemp -d) && hdiutil attach -quiet -nobrowse -mountpoint "$$mnt" build/dmg-rw.dmg && \
-		xcrun SetFile -a C "$$mnt" && codesign --verify --strict "$$mnt/PixelsMatters.app"; status=$$?; \
+		xcrun SetFile -a C "$$mnt" && codesign --verify --strict "$$mnt/PixelsMatters.app" && \
+		codesign -dv "$$mnt/PixelsMatters.app" 2>&1 | grep -q 'flags=.*runtime'; status=$$?; \
 		hdiutil detach -quiet "$$mnt"; rmdir "$$mnt"; exit $$status
 	hdiutil convert -quiet build/dmg-rw.dmg -format UDZO -imagekey zlib-level=9 -o $(DMG)
 	rm -rf build/dmg build/dmg-rw.dmg
