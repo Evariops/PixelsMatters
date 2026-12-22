@@ -17,6 +17,37 @@ struct ModeInfo: Equatable, Sendable {
     var isHiDPI: Bool { pixelWidth > width }
     /// kDisplayModeNativeFlag
     var isNative: Bool { ioFlags & 0x0200_0000 != 0 }
+
+    /// The same picture on the same signal, whatever number the mode has: macOS numbers a display's modes again when
+    /// it comes back.
+    func isSame(as other: ModeInfo) -> Bool {
+        width == other.width && height == other.height && pixelWidth == other.pixelWidth && pixelHeight == other.pixelHeight
+            && abs(refreshRate - other.refreshRate) < 0.01
+    }
+
+    /// Where the mode is in a display's list, read again since: under its own number, else the usable one like it.
+    func index(in modes: [ModeInfo]) -> Int? {
+        modes.firstIndex { $0.id == id && $0.isSame(as: self) }
+            ?? modes.firstIndex { $0.isUsable && $0.isSame(as: self) }
+    }
+}
+
+extension ModeInfo: TrialMode {
+    var label: String { "\(width) × \(height) · \(RefreshRates.label(refreshRate))" }
+
+    /// The refresh rate in millihertz: 59.94 and 60 Hz are distinct modes.
+    var storage: [Int] {
+        [Int(id), width, height, pixelWidth, pixelHeight, Int((refreshRate * 1000).rounded()), Int(ioFlags), isUsable ? 1 : 0]
+    }
+
+    init?(storage: [Int]) {
+        guard storage.count == 8, let id = Int32(exactly: storage[0]), let flags = UInt32(exactly: storage[6]),
+              storage[1...5].allSatisfy({ $0 >= 0 }) else { return nil }
+        self.init(
+            id: id, width: storage[1], height: storage[2], pixelWidth: storage[3], pixelHeight: storage[4],
+            refreshRate: Double(storage[5]) / 1000, ioFlags: flags, isUsable: storage[7] == 1
+        )
+    }
 }
 
 /// One notch of the resolution slider.

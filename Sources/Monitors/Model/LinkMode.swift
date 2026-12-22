@@ -3,26 +3,9 @@ import Foundation
 import Observation
 import os
 
-struct PendingColorChange: Equatable {
-    var previous: ColorMode
-    var target: ColorMode
-    var secondsLeft: Int
+typealias PendingColorChange = PendingChange<ColorMode>
 
-    enum Selection: Equatable {
-        case nothing
-        /// Back to the confirmed mode, as with Revert.
-        case revert
-        /// Try the mode, with a countdown back to the confirmed one.
-        case tryMode(revertingTo: ColorMode)
-    }
-
-    /// During a countdown, the way back stays the last confirmed mode, never the one on trial.
-    static func select(_ mode: ColorMode, current: ColorMode?, pending: PendingColorChange?) -> Selection {
-        guard let current, mode != current else { return .nothing }
-        let confirmed = pending?.previous ?? current
-        return mode == confirmed ? .revert : .tryMode(revertingTo: confirmed)
-    }
-}
+extension ColorMode: TrialMode {}
 
 /// What the link mode logic needs from the system for one display, so that tests can stand in for it.
 @MainActor
@@ -55,24 +38,15 @@ struct SystemLinkModes: LinkModeHardware {
 @MainActor
 @Observable
 final class LinkModeController {
-    static let revertDelay = 15
-    /// After a revert that could not reach the display, how often and how many times to try again.
-    static let retryInterval = 2
-    static let retryAttempts = 30
-
     private(set) var modes: [ColorMode] = []
     private(set) var currentIndex: Int?
     private(set) var hdrSupported = false
     private(set) var hdrEnabled = false
-    private(set) var pending: PendingColorChange?
 
-    /// Asks the display to read itself again: a link change settles asynchronously.
-    @ObservationIgnored var onChange: () -> Void = {}
     @ObservationIgnored private let hardware: any LinkModeHardware
     @ObservationIgnored private let defaults: any SettingsStore
     @ObservationIgnored private let identity: String
-    @ObservationIgnored private let clock: any Clock<Duration>
-    @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private let trial: Trial<ColorMode>
     /// What the remembered mode depends on, as last seen: a change is a chance to restore it.
     @ObservationIgnored private var lastContext: RestoreContext?
 
@@ -89,16 +63,21 @@ final class LinkModeController {
         self.hardware = hardware
         self.defaults = defaults
         self.identity = identity
-        self.clock = clock
-        if let pending {
-            if pending.secondsLeft > 0 {
-                startCountdown(previous: pending.previous, target: pending.target, seconds: pending.secondsLeft)
-            } else {
-                // Its revert could not reach the display: `reconcile` finishes it.
-                self.pending = pending
-            }
-        }
+        self.trial = Trial(
+            kind: "color", identity: identity, store: defaults, clock: clock, inheriting: pending,
+            apply: { mode, completion in completion(hardware.apply(mode)) },
+            applyNow: { hardware.apply($0) }
+        )
     }
+
+    /// Asks the display to read itself again: a link change settles asynchronously.
+    var onChange: () -> Void {
+        get { trial.onChange }
+        set { trial.onChange = newValue }
+    }
+
+    /// The change waiting for Keep or Revert.
+    var pending: PendingColorChange? { trial.pending }
 
     var currentMode: ColorMode? {
         currentIndex.flatMap { modes.indices.contains($0) ? modes[$0] : nil }
@@ -131,71 +110,39 @@ final class LinkModeController {
     /// away for.
     func reconcile(afterWake: Bool) {
         restoreIfNeeded(afterWake: afterWake)
-        finishInterruptedRevert()
+        // Back on another link, which does not offer the way back, whatever macOS chose is better than nothing.
+        trial.finish { modes.contains($0.previous) }
     }
 
-    /// Switches the mode, then reverts unless the user keeps it. Returns false when the display refused the mode.
-    func select(_ mode: ColorMode) -> Bool {
-        switch PendingColorChange.select(mode, current: currentMode, pending: pending) {
-        case .nothing:
-            return true
-        case .revert:
-            revert()
-            return true
-        case let .tryMode(revertingTo: previous):
-            guard hardware.apply(mode) else {
-                Log.display.error("Could not switch display \(self.identity, privacy: .public) to \(mode.label, privacy: .public)")
-                return false
-            }
-            startCountdown(previous: previous, target: mode)
-            onChange()
-            return true
-        }
+    /// Switches the mode, then reverts unless the user keeps it. `completion` tells whether the display took it.
+    func select(_ mode: ColorMode, completion: @escaping (Bool) -> Void = { _ in }) {
+        trial.select(mode, current: currentMode, completion: completion)
     }
 
     /// The kept mode is remembered for this display and the modes it offers now.
     func keep() {
-        guard let pending else { return }
-        endCountdown()
-        let preference = ColorPreference(mode: pending.target, offered: modes)
-        defaults.set(preference.storage, forKey: preferenceKey(hdr: pending.target.isHDR))
+        guard let kept = trial.keep() else { return }
+        let preference = ColorPreference(mode: kept, offered: modes)
+        defaults.set(preference.storage, forKey: preferenceKey(hdr: kept.isHDR))
     }
 
     func revert() {
-        guard let pending else { return }
-        timer?.cancel()
-        timer = nil
-        if hardware.apply(pending.previous) {
-            self.pending = nil
-            onChange()
-            return
-        }
-        // The display is away (a link it cannot show may drop it): try again while it comes back.
-        Log.display.error("Could not revert display \(self.identity, privacy: .public) to \(pending.previous.label, privacy: .public)")
-        self.pending?.secondsLeft = 0
-        timer = Task { [clock] in
-            for _ in 0..<Self.retryAttempts {
-                do { try await clock.sleep(for: .seconds(Self.retryInterval)) } catch { return }
-                guard !Task.isCancelled, let pending = self.pending else { return }
-                if hardware.apply(pending.previous) {
-                    self.pending = nil
-                    onChange()
-                    return
-                }
-            }
-            // Away for a minute: unplugged rather than dropped. There is nothing left to revert.
-            self.pending = nil
-        }
+        trial.revert()
+    }
+
+    func revertBeforeQuitting() {
+        trial.revertBeforeQuitting()
     }
 
     /// Returns false when the display refused; a mode on trial then stays on trial.
     func setHDR(_ enabled: Bool) -> Bool {
         guard hardware.setHDR(enabled) else {
-            Log.display.error("Could not turn HDR \(enabled ? "on" : "off", privacy: .public) on display \(self.identity, privacy: .public)")
+            Log.display.error(
+                "Could not turn HDR \(enabled ? "on" : "off", privacy: .public) on display \(self.identity, privacy: .private(mask: .hash))")
             return false
         }
         // The switch changes the link mode anyway: a mode on trial is dropped, not kept.
-        endCountdown()
+        trial.end()
         hdrEnabled = enabled
         onChange()
         return true
@@ -204,9 +151,7 @@ final class LinkModeController {
     /// Stops the countdown and hands over the change it was waiting on, to the controller of the same display
     /// under a new ID.
     func handOver() -> PendingColorChange? {
-        let handed = pending
-        endCountdown()
-        return handed
+        trial.handOver()
     }
 
     /// Applies the remembered mode once per context (the display is attached, switches dynamic range, or runs at
@@ -222,36 +167,8 @@ final class LinkModeController {
         if hardware.apply(mode) {
             onChange()
         } else {
-            Log.display.error("Could not restore \(mode.label, privacy: .public) on display \(self.identity, privacy: .public)")
-        }
-    }
-
-    private func finishInterruptedRevert() {
-        guard let pending, pending.secondsLeft == 0 else { return }
-        if modes.contains(pending.previous) {
-            revert()
-        } else {
-            // Back on another link, which does not offer the way back: whatever macOS chose is better than nothing.
-            endCountdown()
-        }
-    }
-
-    private func endCountdown() {
-        timer?.cancel()
-        timer = nil
-        pending = nil
-    }
-
-    private func startCountdown(previous: ColorMode, target: ColorMode, seconds: Int = revertDelay) {
-        timer?.cancel()
-        pending = PendingColorChange(previous: previous, target: target, secondsLeft: seconds)
-        timer = Task { [clock] in
-            while let pending = self.pending, pending.secondsLeft > 0 {
-                do { try await clock.sleep(for: .seconds(1)) } catch { return }
-                if Task.isCancelled { return }
-                self.pending?.secondsLeft -= 1
-            }
-            if !Task.isCancelled { revert() }
+            Log.display.error(
+                "Could not restore \(mode.label, privacy: .public) on display \(self.identity, privacy: .private(mask: .hash))")
         }
     }
 

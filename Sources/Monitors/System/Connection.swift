@@ -153,6 +153,22 @@ struct Connection: Equatable, Sendable {
         value == value.rounded() ? "\(Int(value)) Gb/s" : String(format: "%.1f Gb/s", value)
     }
 
+    /// The kind of a display on a wired port, from the input its EDID declares. An EDID older than 1.4 declares none:
+    /// the port tells then, from what the Mac's display engine sends on it. Nil when neither does.
+    static func wiredKind(interface: String?, transport: [String: Any]?) -> Kind? {
+        switch interface {
+        case "HDMI"?: return .hdmi
+        case "DisplayPort"?: return .displayPort
+        default: break
+        }
+        // The engine always sends DisplayPort ("Upstream"), which a chip on the way turns into HDMI ("Downstream").
+        switch transport?["Downstream"] as? String {
+        case "HDMI"?: return .hdmi
+        case "DP"?, "DisplayPort"?: return .displayPort
+        default: return nil
+        }
+    }
+
     /// True when the picture cannot fit the DisplayPort link uncompressed: Display Stream Compression is on.
     /// Nil when it could fit, which says nothing either way.
     static func usesCompression(pixelsPerSecond: Double, bitsPerPixel: Double, link: Double) -> Bool? {
@@ -188,7 +204,10 @@ enum Connections {
         // The Type-C port's DisplayPort input adapter that carries the same display.
         guard let adapter = hinted.first(where: { $0.uuid == own.uuid && $0.entry.name.contains("-dpin") })?.entry,
               let port = adapter.name.range(of: #"atc\d+"#, options: .regularExpression).map({ String(adapter.name[$0]) }) else {
-            connection.kind = connection.edid?.interface == "HDMI" ? .hdmi : .displayPort
+            connection.kind = Connection.wiredKind(
+                interface: connection.edid?.interface,
+                transport: RegistryEntry.at(path: location)?.property("Transport") as? [String: Any]
+            )
             return connection
         }
         let phys = RegistryEntry.matching(property: "AppleTypeCPhyDisplayPortTunnel")
@@ -255,6 +274,11 @@ private final class RegistryEntry {
             entries.append(RegistryEntry(entry))
         }
         return entries
+    }
+
+    static func at(path: String) -> RegistryEntry? {
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, path)
+        return entry == 0 ? nil : RegistryEntry(entry)
     }
 
     var name: String {

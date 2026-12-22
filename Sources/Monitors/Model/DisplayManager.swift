@@ -35,17 +35,17 @@ package final class DisplayManager {
     package private(set) var displays: [DisplayController] = []
     /// An external display could use the brightness keys, but the Accessibility permission is missing.
     package private(set) var needsKeysPermission = false
-    /// Displays that went away during a color change. Their countdown still runs, and their change is finished
-    /// if they come back: a link mode a display cannot show may drop it for a moment.
+    /// Displays that went away with a change on trial. Its countdown still runs, and it is finished if they come back:
+    /// a mode a display cannot show may drop it for a moment.
     private var parked: [DisplayController] = []
 
-    /// A color change waits for Keep or Revert, or for its display to come back.
-    package var hasPendingColorChange: Bool {
-        (displays + parked).contains { $0.link.pending != nil }
+    /// A change waits for Keep or Revert, or for its display to come back.
+    package var hasPendingChange: Bool {
+        (displays + parked).contains(where: \.hasPendingChange)
     }
 
     /// DDC channels by framebuffer registry path, from the last scan.
-    @ObservationIgnored private var channels: [String: DDCChannel] = [:]
+    @ObservationIgnored private var channels: [String: any DDCLink] = [:]
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var lastFailureScan: ContinuousClock.Instant?
     @ObservationIgnored private var followUp: Task<Void, Never>?
@@ -53,21 +53,32 @@ package final class DisplayManager {
     @ObservationIgnored private var keys: BrightnessKeys?
     @ObservationIgnored private var serviceWatcher: AVServiceWatcher?
     @ObservationIgnored private var permissionPoll: Task<Void, Never>?
+    @ObservationIgnored private let system: any DisplaySystem
+    @ObservationIgnored private let defaults: any SettingsStore
+    @ObservationIgnored private let clock: any Clock<Duration>
 
-    package init() {
+    /// Lists the displays, but follows neither macOS's notifications nor the brightness keys: for tests.
+    init(system: any DisplaySystem, defaults: any SettingsStore, clock: any Clock<Duration>) {
+        self.system = system
+        self.defaults = defaults
+        self.clock = clock
+        reload()
+    }
+
+    package convenience init() {
+        self.init(system: SystemDisplays(), defaults: UserDefaults.standard, clock: ContinuousClock())
         keys = BrightnessKeys { [weak self] up, fine in
             self?.handleBrightnessKey(up: up, fine: fine) ?? false
         }
-        reload()
+        updateKeys()
         serviceWatcher = AVServiceWatcher { [weak self] in self?.scanChannels() }
         // The manager lives as long as the app: its observers are never removed.
         let center = NotificationCenter.default
         _ = center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reload() }
         }
-        _ = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-            // Undo software dimming.
-            CGDisplayRestoreColorSyncSettings()
+        _ = center.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.prepareToQuit() }
         }
         // After a sleep, macOS may replace the DDC services and reset link modes without a reconfiguration.
         let workspace = NSWorkspace.shared.notificationCenter
@@ -78,17 +89,22 @@ package final class DisplayManager {
         }
     }
 
+    /// Reverts what waits for an answer nobody could give any more, and undims the displays dimmed in software.
+    func prepareToQuit() {
+        for display in displays + parked { display.prepareToQuit() }
+    }
+
     func reload(afterWake: Bool = false) {
-        let ids = Displays.controllableIDs()
+        let ids = system.displayIDs()
         let previousIDs = Set(displays.map(\.id))
         var candidates = displays + parked
         var next: [DisplayController] = []
 
         for id in ids {
-            let identity = Displays.identity(of: id)
+            let identity = system.identity(of: id)
             let channel = channel(for: id)
             let known = candidates.map {
-                DisplayMatching.Known(id: $0.id, identity: $0.identity, hasPendingChange: $0.link.pending != nil)
+                DisplayMatching.Known(id: $0.id, identity: $0.identity, hasPendingChange: $0.isOnTrial)
             }
             switch DisplayMatching.match(id: id, identity: identity, known: known) {
             case let .reuse(index):
@@ -98,18 +114,18 @@ package final class DisplayManager {
                 next.append(display)
             case let .adopt(index):
                 let previous = candidates.remove(at: index)
-                let pending = previous.link.handOver()
+                let inherited = previous.handOver()
                 previous.retire()
-                next.append(makeController(id: id, identity: identity, channel: channel, inheriting: pending))
+                next.append(makeController(id: id, identity: identity, channel: channel, inheriting: inherited))
             case .create:
-                next.append(makeController(id: id, identity: identity, channel: channel, inheriting: nil))
+                next.append(makeController(id: id, identity: identity, channel: channel))
             }
         }
         // Left to right, as arranged in System Settings.
         displays = next.sorted { ($0.origin.x, $0.origin.y) < ($1.origin.x, $1.origin.y) }
 
         candidates.forEach { $0.retire() }
-        parked = candidates.filter { $0.link.pending != nil }
+        parked = candidates.filter(\.isOnTrial)
 
         updateKeys()
         scanChannels()
@@ -137,15 +153,18 @@ package final class DisplayManager {
     func makeMain(_ display: DisplayController) {
         display.dismissError()
         Task {
-            if await !Displays.makeMain(display.id) { display.fail("Could not make this the main display") }
+            if await !system.makeMain(display.id) { display.fail("Could not make this the main display") }
             reload()
         }
     }
 
     private func makeController(
-        id: CGDirectDisplayID, identity: String, channel: DDCChannel?, inheriting pending: PendingColorChange?
+        id: CGDirectDisplayID, identity: String, channel: (any DDCLink)?,
+        inheriting inherited: DisplayController.Inheritance = .init()
     ) -> DisplayController {
-        DisplayController(id: id, identity: identity, ddc: channel, inheriting: pending) { [weak self] in
+        DisplayController(
+            id: id, identity: identity, system: system, ddc: channel, inheriting: inherited, defaults: defaults, clock: clock
+        ) { [weak self] in
             self?.channelFailed()
         }
     }
@@ -179,24 +198,26 @@ package final class DisplayManager {
 
     // MARK: DDC channels
 
-    private func channel(for id: CGDirectDisplayID) -> DDCChannel? {
-        DDCDiscovery.framebufferPath(of: id).flatMap { channels[$0] }
+    private func channel(for id: CGDirectDisplayID) -> (any DDCLink)? {
+        system.framebuffer(of: id).flatMap { channels[$0] }
     }
 
-    /// Walks the I/O Registry for DDC services off the main thread (about 15 ms), then hands each display its
-    /// channel. Channels whose service is still registered are reused.
+    /// Looks for the DDC services, then hands each display its channel.
     private func scanChannels() {
         guard displays.contains(where: { !$0.isBuiltin }) else { return }
-        let reusable = displays.compactMap { $0.brightness.channel as? DDCChannel }
+        let reusable = displays.compactMap(\.brightness.channel)
         scanTask?.cancel()
         scanTask = Task {
-            let found = await Task.detached(priority: .userInitiated) {
-                DDCDiscovery.servicesByFramebuffer(reusing: reusable)
-            }.value
+            let found = await system.channels(reusing: reusable)
             guard !Task.isCancelled else { return }
             channels = found
             for display in displays { display.brightness.attach(channel(for: display.id)) }
         }
+    }
+
+    /// Waits for the scan in flight. For tests.
+    func settle() async {
+        await scanTask?.value
     }
 
     /// DDC writes fail when macOS replaced the service without telling: look for the new one, at most every 2 s.

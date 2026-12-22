@@ -225,6 +225,20 @@ struct ConnectionTests {
         #expect(EDIDHeader(uuid: "not a uuid") == nil)
     }
 
+    /// A TV with an EDID 1.3 declares no input: the port says HDMI, and "DisplayPort" would be a guess.
+    @Test func theWiredKindNeedsEvidence() throws {
+        let tv = try #require(EDIDHeader(uuid: "1E6D0100-0101-0101-0118-010380A05A78"))
+        #expect(tv.version == "1.3")
+        #expect(tv.interface == nil)
+        #expect(Connection.wiredKind(interface: tv.interface, transport: ["Upstream": "DP", "Downstream": "HDMI"]) == .hdmi)
+        #expect(Connection.wiredKind(interface: tv.interface, transport: ["Upstream": "DP", "Downstream": "DP"]) == .displayPort)
+        #expect(Connection.wiredKind(interface: tv.interface, transport: nil) == nil)
+        // The display's own word comes first.
+        #expect(Connection.wiredKind(interface: "HDMI", transport: nil) == .hdmi)
+        #expect(Connection.wiredKind(interface: "DisplayPort", transport: ["Downstream": "HDMI"]) == .displayPort)
+        #expect(Connection.wiredKind(interface: "DVI", transport: nil) == nil)
+    }
+
     /// What its Thunderbolt DP adapter reports: rate 3, lanes 2, bandwidth 260 (in 100 Mb/s).
     @Test func describesTheDisplayPortLink() {
         let link = DisplayPortLink(rateCode: 3, laneCode: 2, reportedBandwidth: 26)

@@ -78,10 +78,10 @@ private struct MenuBarIcon: View {
             }
     }
 
-    /// Also tells that Keep or Revert waits in the menu, should it close during a color change, and that a
+    /// Also tells that Keep or Revert waits in the menu, should it close with a change on trial, and that a
     /// capture went wrong, which a muted Mac wouldn't beep about.
     private var symbol: String {
-        if monitors.hasPendingColorChange { return "clock.arrow.circlepath" }
+        if monitors.hasPendingChange { return "clock.arrow.circlepath" }
         if capture.failure != nil { return "exclamationmark.triangle" }
         return "rectangle.on.rectangle.angled"
     }

@@ -54,6 +54,12 @@ enum DisplayDetails {
         if let color = color(display.link) {
             picture.append(Row(label: "Color", value: color))
         }
+        if !PrivateAPI.isVerifiedSystem {
+            picture.append(Row(
+                label: "Color modes", value: String(localized: "On macOS \(PrivateAPI.verifiedMajorVersions.lowerBound) only"),
+                help: String(localized: "PixelsMatters reads and sets them through private macOS calls, checked on that version.")
+            ))
+        }
         if let preset = display.activePreset {
             picture.append(Row(label: "Preset", value: preset.name))
         }
@@ -238,6 +244,7 @@ enum DisplayDetails {
 package struct DisplayDetailsPage: View {
     let display: DisplayController
     @State private var connection: Connection?
+    @State private var isConfirmingRemoval = false
 
     package init(display: DisplayController) {
         self.display = display
@@ -267,13 +274,36 @@ package struct DisplayDetailsPage: View {
                     }
                 }
             }
+
+            if display.overrideStatus?.isOurs == true {
+                removal
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .confirmationDialog(Text("Remove the intermediate resolutions of “\(display.name)”?"), isPresented: $isConfirmingRemoval) {
+            Button("Remove", role: .destructive) { display.removeOverride() }
+        } message: {
+            Text("The file that was there before comes back, or macOS's own. If this display runs one of these resolutions, macOS picks another one, and may arrange your displays again, the next time it connects.")
+        }
         // The registry walk takes a few milliseconds: off the main thread, once per display shown.
         .task {
             let id = display.id
             connection = await Task.detached(priority: .utility) { Connections.read(display: id) }.value
+        }
+    }
+
+    /// The way out of what Install wrote, which lies outside the app: deleting the app leaves it there.
+    private var removal: some View {
+        HStack(spacing: 12) {
+            Text(display.overrideError ?? String(localized: "The intermediate resolutions stay installed without PixelsMatters."))
+                .font(.sans(11.5))
+                .foregroundStyle(display.overrideError == nil ? Palette.secondary : Palette.amber)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(display.isInstallingOverride ? "…" : String(localized: "Remove…")) { isConfirmingRemoval = true }
+                .buttonStyle(.flat)
+                .disabled(display.isInstallingOverride)
+                .fixedSize()
         }
     }
 }

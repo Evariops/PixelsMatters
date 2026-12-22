@@ -84,6 +84,10 @@ struct BrightnessMemory {
 @MainActor
 @Observable
 final class BrightnessController {
+    /// How often and how many times to send again a level that didn't reach the monitor.
+    static let retryInterval = 2
+    static let retryAttempts = 5
+
     private(set) var level: Double = 1
     private(set) var control: BrightnessControl = .detecting
     /// False when the level shown is a guess: a write-only monitor the app never set.
@@ -100,17 +104,23 @@ final class BrightnessController {
     @ObservationIgnored private var probeTask: Task<Void, Never>?
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var lastChange: ContinuousClock.Instant?
+    @ObservationIgnored private let clock: any Clock<Duration>
+    /// The monitor refused the last level sent, or its service was gone: `level` is yet to reach it.
+    @ObservationIgnored private var isUndelivered = false
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retries = 0
     /// A channel whose monitor answered that it has no brightness control: not asked again.
     @ObservationIgnored private var unsupportedChannel: UInt64?
 
     init(
         isBuiltin: Bool, hardware: any BrightnessHardware, channel: (any DDCLink)?, memory: BrightnessMemory,
-        onChannelFailure: @escaping () -> Void
+        clock: any Clock<Duration> = ContinuousClock(), onChannelFailure: @escaping () -> Void
     ) {
         self.isBuiltin = isBuiltin
         self.hardware = hardware
         self.channel = isBuiltin ? nil : channel
         self.memory = memory
+        self.clock = clock
         self.onChannelFailure = onChannelFailure
     }
 
@@ -152,12 +162,12 @@ final class BrightnessController {
         switch control {
         case .displayServices:
             if !hardware.setDisplayServicesLevel(value) {
-                Log.display.error("DisplayServices refused a brightness change on display \(self.memory.identity, privacy: .public)")
+                Log.display.error(
+                    "DisplayServices refused a brightness change on display \(self.memory.identity, privacy: .private(mask: .hash))")
             }
-        case let .ddc(maximum, _):
-            channel?.write(DDCPacket.brightness, value: UInt16((value * Double(maximum)).rounded())) { [weak self] in
-                self?.onChannelFailure()
-            }
+        case .ddc:
+            cancelRetries()
+            send()
             // For every DDC monitor: one that reports its level now may only answer null messages at the next launch.
             memory.level = value
         case .software:
@@ -167,10 +177,50 @@ final class BrightnessController {
         }
     }
 
+    /// Sends the level to the monitor. When it doesn't get through, asks for the monitor's new service and tries again:
+    /// macOS may have replaced the service, or the monitor may be asleep.
+    private func send() {
+        guard let channel, case let .ddc(maximum, _) = control else { return }
+        isUndelivered = false
+        channel.write(DDCPacket.brightness, value: UInt16((level * Double(maximum)).rounded())) { [weak self] in
+            self?.sendFailed(on: channel)
+        }
+    }
+
+    private func sendFailed(on failed: any DDCLink) {
+        guard case .ddc = control else { return }
+        // The monitor got a new service in the meantime: it has not seen the level yet.
+        guard failed === channel else {
+            send()
+            return
+        }
+        isUndelivered = true
+        onChannelFailure()
+        guard retryTask == nil, retries < Self.retryAttempts else { return }
+        retries += 1
+        retryTask = Task { [clock] in
+            do { try await clock.sleep(for: .seconds(Self.retryInterval)) } catch { return }
+            guard !Task.isCancelled else { return }
+            retryTask = nil
+            if isUndelivered { send() }
+        }
+    }
+
+    private func cancelRetries() {
+        retryTask?.cancel()
+        retryTask = nil
+        retries = 0
+    }
+
     /// Brightness also moves with the keyboard keys or the monitor's own buttons. A DDC read takes tens of
     /// milliseconds: it runs in the background, and only when asked.
     func refresh(readingDDC: Bool = true) {
         guard !isAdjusting else { return }
+        guard !isUndelivered else {
+            // Out of attempts: the menu opening, or the Mac waking up, is a chance for another one.
+            if readingDDC, retryTask == nil { send() }
+            return
+        }
         switch control {
         case .displayServices:
             if let current = hardware.displayServicesLevel(), current != level { level = current }
@@ -180,7 +230,7 @@ final class BrightnessController {
                 let reading = await channel.read(DDCPacket.brightness)
                 guard !Task.isCancelled else { return }
                 readTask = nil
-                guard channel === self.channel, case .ddc = control, !isAdjusting,
+                guard channel === self.channel, case .ddc = control, !isAdjusting, !isUndelivered,
                       case let .value(current, maximum) = reading else { return }
                 learn(current: current, maximum: maximum)
             }
@@ -196,6 +246,7 @@ final class BrightnessController {
         if let current = hardware.displayServicesLevel() {
             guard control != .displayServices else { return }
             cancelDDC()
+            isUndelivered = false
             leaveSoftwareDimming()
             control = .displayServices
             level = current
@@ -222,12 +273,19 @@ final class BrightnessController {
         guard !isBuiltin, let newChannel, newChannel.entryID != channel?.entryID else { return }
         channel = newChannel
         cancelDDC()
+        cancelRetries()
         if case .ddc = control {
-            // Same monitor, new service: read its level again.
-            probeDDC()
+            // Same monitor, new service: send it the level the old one lost, or read its own again.
+            if isUndelivered { send() } else { probeDDC() }
         } else {
             update()
         }
+    }
+
+    /// The app quits: the picture goes back to full brightness, since nothing would undim it any more. Other
+    /// displays' gamma is left alone: it may be another app's.
+    func restorePicture() {
+        leaveSoftwareDimming()
     }
 
     /// A reconfiguration restores the gamma tables.
@@ -237,6 +295,7 @@ final class BrightnessController {
 
     func retire() {
         cancelDDC()
+        cancelRetries()
     }
 
     /// Waits for the DDC probe and read in flight. For tests.
@@ -255,13 +314,20 @@ final class BrightnessController {
             guard channel === self.channel, control != .displayServices else { return }
             if reading == .unsupported {
                 unsupportedChannel = channel.entryID
-                Log.ddc.info("Display \(self.memory.identity, privacy: .public) has no DDC brightness control")
+                Log.ddc.info("Display \(self.memory.identity, privacy: .private(mask: .hash)) has no DDC brightness control")
             }
             guard let next = BrightnessControl.afterProbe(reading, current: control, learnedMaximum: memory.maximum) else { return }
             leaveSoftwareDimming()
+            // Already driven over DDC, on another service: a level just set, or yet to be delivered, is newer than the
+            // one the monitor reports.
+            let isSetHere = if case .ddc = control { isAdjusting || isUndelivered } else { false }
             control = next
             if case let .value(current, maximum) = reading {
-                learn(current: current, maximum: maximum)
+                if isSetHere {
+                    memory.maximum = maximum
+                } else {
+                    learn(current: current, maximum: maximum)
+                }
             } else {
                 // Write-only: start from the last level set, in this session or an earlier one.
                 let remembered = memory.level

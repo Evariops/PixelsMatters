@@ -28,13 +28,16 @@ struct BrightnessControlTests {
 @MainActor
 final class BrightnessControllerTests {
     private let defaults = MemoryStore()
+    private let clock = ManualClock()
+    private var channelFailures = 0
 
     private func controller(
         _ hardware: FakeBrightnessHardware, channel: FakeDDC?, isBuiltin: Bool = false, hasPresets: Bool = false
     ) -> BrightnessController {
         let controller = BrightnessController(
             isBuiltin: isBuiltin, hardware: hardware, channel: channel,
-            memory: BrightnessMemory(defaults: defaults, identity: "7789.30689.1"), onChannelFailure: {}
+            memory: BrightnessMemory(defaults: defaults, identity: "7789.30689.1"), clock: clock,
+            onChannelFailure: { [weak self] in self?.channelFailures += 1 }
         )
         controller.hasPresets = hasPresets
         return controller
@@ -129,6 +132,100 @@ final class BrightnessControllerTests {
         next.set(1)
         #expect(ddc.written == [50])
     }
+
+    // MARK: Writes that don't get through
+
+    /// A monitor at 50%, driven over DDC.
+    private func ddcController(_ ddc: FakeDDC) async -> BrightnessController {
+        let brightness = controller(FakeBrightnessHardware(), channel: ddc)
+        brightness.update()
+        await brightness.settle()
+        #expect(brightness.control == .ddc(maximum: 100, reportsLevel: true))
+        return brightness
+    }
+
+    private func pass(_ seconds: Int) async {
+        await clock.pass(.seconds(seconds))
+    }
+
+    @Test func aNewServiceGetsTheLevelTheOldOneLost() async {
+        let old = FakeDDC(entryID: 1, answers: [.value(current: 50, maximum: 100)])
+        let brightness = await ddcController(old)
+        old.refuse(writes: .max)
+        brightness.set(0.8)
+        await settle()
+        #expect(channelFailures == 1)
+
+        // The monitor still reports the level from before: the one asked for wins.
+        let new = FakeDDC(entryID: 2, answers: [.value(current: 50, maximum: 100)])
+        brightness.attach(new)
+        await brightness.settle()
+        #expect(new.written == [80])
+        #expect(brightness.level == 0.8)
+    }
+
+    /// The new service comes before the old one tells it failed.
+    @Test func aFailureReportedLateIsMadeUpFor() async {
+        let old = FakeDDC(entryID: 1, answers: [.value(current: 50, maximum: 100)])
+        let brightness = await ddcController(old)
+        old.refuse(writes: .max)
+        brightness.set(0.8)
+        let new = FakeDDC(entryID: 2, answers: [.value(current: 50, maximum: 100)])
+        brightness.attach(new)
+        await brightness.settle()
+        await settle()
+        #expect(new.written == [80])
+        #expect(brightness.level == 0.8)
+        #expect(channelFailures == 0)
+    }
+
+    @Test func theSameServiceIsTriedAgain() async {
+        let ddc = FakeDDC(entryID: 1, answers: [.value(current: 50, maximum: 100)])
+        let brightness = await ddcController(ddc)
+        ddc.refuse(writes: 2)
+        brightness.set(0.8)
+        await pass(BrightnessController.retryInterval)
+        #expect(ddc.written.isEmpty)
+        await pass(BrightnessController.retryInterval)
+        #expect(ddc.written == [80])
+        // It got through: once is enough.
+        for _ in 0..<BrightnessController.retryAttempts { await pass(BrightnessController.retryInterval) }
+        #expect(ddc.written == [80])
+        #expect(channelFailures == 2)
+    }
+
+    @Test func anotherLevelReplacesTheLostOne() async {
+        let ddc = FakeDDC(entryID: 1, answers: [.value(current: 50, maximum: 100)])
+        let brightness = await ddcController(ddc)
+        ddc.refuse(writes: 1)
+        brightness.set(0.8)
+        await settle()
+        brightness.set(0.3)
+        await pass(BrightnessController.retryInterval)
+        #expect(ddc.written == [30])
+    }
+
+    @Test func aMonitorThatNeverAnswersIsLetGo() async {
+        let ddc = FakeDDC(entryID: 1, answers: [.value(current: 50, maximum: 100)])
+        let brightness = await ddcController(ddc)
+        ddc.refuse(writes: .max)
+        brightness.set(0.8)
+        for _ in 0..<BrightnessController.retryAttempts + 3 { await pass(BrightnessController.retryInterval) }
+        #expect(channelFailures == BrightnessController.retryAttempts + 1)
+        #expect(ddc.written.isEmpty)
+    }
+
+    @Test func quittingUndimsOnlyWhatTheAppDimmed() async {
+        let hardware = FakeBrightnessHardware()
+        let brightness = controller(hardware, channel: nil)
+        brightness.update()
+        #expect(brightness.control == .software)
+        brightness.restorePicture()
+        #expect(hardware.dimmedLevels.isEmpty)
+        brightness.set(0.5)
+        brightness.restorePicture()
+        #expect(hardware.dimmedLevels == [0.5, 1])
+    }
 }
 
 @MainActor
@@ -147,18 +244,14 @@ final class LinkModeControllerTests {
 
     /// One second at a time, letting the countdown reach its next sleep before the clock moves.
     private func tick(_ seconds: Int) async {
-        for _ in 0..<seconds {
-            await settle()
-            clock.advance(by: .seconds(1))
-            await settle()
-        }
+        await clock.tick(seconds)
     }
 
     /// rgb10 kept on this offer, then the display back on ycc444, as macOS leaves it after a reconnection.
     private func keptRGB10() -> FakeLinkHardware {
         let hardware = FakeLinkHardware(modes: [rgb10, rgb8, ycc444Limited], current: 2)
         let link = make(hardware)
-        #expect(link.select(rgb10))
+        link.select(rgb10)
         link.keep()
         hardware.current = 2
         return hardware
@@ -167,7 +260,7 @@ final class LinkModeControllerTests {
     @Test func countdownRevertsToTheConfirmedMode() async {
         let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
         let link = make(hardware)
-        #expect(link.select(rgb8))
+        link.select(rgb8)
         #expect(link.pending?.secondsLeft == 15)
         await tick(14)
         #expect(link.pending?.secondsLeft == 1)
@@ -210,7 +303,7 @@ final class LinkModeControllerTests {
         hardware.hdrSupported = true
         hardware.acceptsHDR = false
         let link = make(hardware)
-        #expect(link.select(rgb8))
+        link.select(rgb8)
         #expect(!link.setHDR(true))
         #expect(link.pending != nil)
 
@@ -223,7 +316,7 @@ final class LinkModeControllerTests {
     @Test func aRevertTheDisplayMissedIsTriedAgain() async {
         let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
         let link = make(hardware)
-        #expect(link.select(rgb8))
+        link.select(rgb8)
         hardware.accepts = false
         link.revert()
         #expect(link.pending?.secondsLeft == 0)
@@ -239,10 +332,10 @@ final class LinkModeControllerTests {
     @Test func aDisplayAwayForAMinuteIsLetGo() async {
         let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
         let link = make(hardware)
-        #expect(link.select(rgb8))
+        link.select(rgb8)
         hardware.accepts = false
         link.revert()
-        await tick(LinkModeController.retryInterval * LinkModeController.retryAttempts)
+        await tick(TrialTiming.retryInterval * TrialTiming.retryAttempts)
         #expect(link.pending == nil)
         #expect(hardware.applied == [rgb8])
     }
@@ -251,7 +344,7 @@ final class LinkModeControllerTests {
     @Test func aHandedOverChangeIsFinished() async {
         let away = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
         let old = make(away)
-        #expect(old.select(rgb8))
+        old.select(rgb8)
         away.accepts = false
         old.revert()
         let pending = old.handOver()
@@ -265,7 +358,7 @@ final class LinkModeControllerTests {
 
         // The old controller's countdown is over: nothing reaches the old display.
         away.accepts = true
-        await tick(LinkModeController.revertDelay)
+        await tick(TrialTiming.revertDelay)
         #expect(away.applied == [rgb8])
     }
 
@@ -276,6 +369,85 @@ final class LinkModeControllerTests {
         await tick(3)
         #expect(link.pending == nil)
         #expect(hardware.applied == [rgb10])
+    }
+}
+
+/// What happens to a mode on trial when nobody is left to answer.
+@MainActor
+struct TrialTests {
+    private let store = MemoryStore()
+    private let clock = ManualClock()
+    private let rgb10 = ColorMode(bitDepth: 10, range: 1, eotf: 0, encoding: 0)
+    private let rgb8 = ColorMode(bitDepth: 8, range: 1, eotf: 0, encoding: 0)
+
+    private func make(_ hardware: FakeLinkHardware) -> LinkModeController {
+        let link = LinkModeController(hardware: hardware, defaults: store, identity: "7789.30689.1", clock: clock)
+        link.read()
+        link.reconcile(afterWake: false)
+        return link
+    }
+
+    @Test func quittingReverts() {
+        let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
+        let link = make(hardware)
+        link.select(rgb8)
+        link.revertBeforeQuitting()
+        #expect(hardware.applied == [rgb8, rgb10])
+        // Nothing left for the next launch.
+        #expect(make(hardware).pending == nil)
+        #expect(hardware.applied == [rgb8, rgb10])
+    }
+
+    @Test func theNextLaunchRevertsWhatACrashLeft() {
+        let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
+        make(hardware).select(rgb8)
+        #expect(hardware.current == 1)
+
+        // The app is gone without a word. Its next launch knows.
+        let link = make(hardware)
+        #expect(link.pending == nil)
+        #expect(hardware.applied == [rgb8, rgb10])
+    }
+
+    @Test func aKeptModeIsNotRevertedAtTheNextLaunch() {
+        let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
+        let link = make(hardware)
+        link.select(rgb8)
+        link.keep()
+        _ = make(hardware)
+        #expect(hardware.applied == [rgb8])
+    }
+
+    @Test func aRefusedModeLeavesNothingBehind() {
+        let hardware = FakeLinkHardware(modes: [rgb10, rgb8], current: 0)
+        let link = make(hardware)
+        hardware.accepts = false
+        var accepted: Bool?
+        link.select(rgb8) { accepted = $0 }
+        #expect(accepted == false)
+        #expect(link.pending == nil)
+        hardware.accepts = true
+        _ = make(hardware)
+        #expect(hardware.applied.isEmpty)
+    }
+
+    @Test func modesSurviveTheSettings() throws {
+        let mode = ModeInfo(
+            id: 295, width: 3312, height: 1863, pixelWidth: 6624, pixelHeight: 3726, refreshRate: 59.951_171_875, ioFlags: 0x0200_0003,
+            isUsable: true
+        )
+        let stored = try #require(ModeInfo(storage: mode.storage))
+        #expect(stored.isSame(as: mode))
+        #expect(stored.index(in: [mode]) == 0)
+        #expect(ModeInfo(storage: [1, 2]) == nil)
+        #expect(ModeInfo(storage: [1, -2, 3, 4, 5, 60000, 0, 1]) == nil)
+
+        // Under another number, after the display came back.
+        var renumbered = mode
+        renumbered.id = 12
+        #expect(stored.index(in: [renumbered]) == 0)
+        renumbered.refreshRate = 60
+        #expect(stored.index(in: [renumbered]) == nil)
     }
 }
 
