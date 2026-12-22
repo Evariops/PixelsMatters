@@ -1,5 +1,6 @@
 import Capture
 import Monitors
+import Shared
 import Switch
 import SwiftUI
 #if DEBUG || BENCH
@@ -11,6 +12,7 @@ struct PixelsMattersApp: App {
     @State private var monitors: DisplayManager
     @State private var switcher: WindowSwitcher
     @State private var capture: ScreenCapture
+    @State private var updates: UpdateCheck
     @State private var settingsPage: SettingsPage? = .general
 
     init() {
@@ -29,6 +31,9 @@ struct PixelsMattersApp: App {
         let switcher = WindowSwitcher()
         _switcher = State(initialValue: switcher)
         _capture = State(initialValue: ScreenCapture())
+        let updates = UpdateCheck(current: AppVersion.release.flatMap(Version.init))
+        updates.checkIfDue()
+        _updates = State(initialValue: updates)
         #if DEBUG
         if CommandLine.arguments.contains("--lab") {
             // Once the app has launched: the lab is a window.
@@ -39,16 +44,28 @@ struct PixelsMattersApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView(monitors: monitors, switcher: switcher, capture: capture)
+            MenuView(monitors: monitors, switcher: switcher, capture: capture, updates: updates)
         } label: {
             MenuBarIcon(monitors: monitors, switcher: switcher, capture: capture, settingsPage: $settingsPage)
         }
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView(monitors: monitors, switcher: switcher, capture: capture, selection: $settingsPage)
+            SettingsView(monitors: monitors, switcher: switcher, capture: capture, updates: updates, selection: $settingsPage)
         }
         .windowResizability(.contentSize)
+    }
+}
+
+/// Written into the bundle by `make app`: the latest tag, then the number of commits, which tells apart two builds of
+/// the same release. Nil under `swift run`, without a bundle.
+enum AppVersion {
+    static let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    private static let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+
+    /// "0.1.0 (57)"
+    static var label: String? {
+        release.map { release in build.map { "\(release) (\($0))" } ?? release }
     }
 }
 
