@@ -70,6 +70,16 @@
         }
       }
     },
+    "%@ is available" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est disponible"
+          }
+        }
+      }
+    },
     "%@ needs Screen Recording access: click to allow it" : {
       "localizations" : {
         "fr" : {
@@ -242,12 +252,32 @@
         }
       }
     },
-    "Blur" : {
+    "Asks GitHub once a day whether a newer version is out. Nothing is downloaded." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Flou"
+            "value" : "Demande à GitHub, une fois par jour, si une nouvelle version est sortie. Rien n’est téléchargé."
+          }
+        }
+      }
+    },
+    "Back to %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenir à %@"
+          }
+        }
+      }
+    },
+    "Black out" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noircir"
           }
         }
       }
@@ -375,6 +405,16 @@
         }
       }
     },
+    "Check for updates" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher les mises à jour"
+          }
+        }
+      }
+    },
     "Choose" : {
       "localizations" : {
         "fr" : {
@@ -401,6 +441,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couleur"
+          }
+        }
+      }
+    },
+    "Color modes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modes de couleur"
           }
         }
       }
@@ -716,6 +766,16 @@
         }
       }
     },
+    "In the card's corner: two clicks quit every app shown" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le coin de la carte : deux clics quittent toutes les apps affichées"
+          }
+        }
+      }
+    },
     "Install" : {
       "localizations" : {
         "fr" : {
@@ -732,26 +792,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Installation annulée."
-          }
-        }
-      }
-    },
-    "Installation failed" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de l’installation"
-          }
-        }
-      }
-    },
-    "Installation failed: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de l’installation : %@"
           }
         }
       }
@@ -1016,12 +1056,12 @@
         }
       }
     },
-    "Nothing leaves your Mac. Windows are captured only while the switcher is open." : {
+    "Nothing leaves your Mac. Up to %lld windows are captured live, only while the switcher is open." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rien ne quitte votre Mac. Les fenêtres ne sont capturées que pendant que le sélecteur est ouvert."
+            "value" : "Rien ne quitte votre Mac. Jusqu’à %lld fenêtres sont capturées en direct, uniquement pendant que le sélecteur est ouvert."
           }
         }
       }
@@ -1032,6 +1072,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Désactivé"
+          }
+        }
+      }
+    },
+    "On macOS %lld only" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur macOS %lld uniquement"
           }
         }
       }
@@ -1062,6 +1112,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvrir le sélecteur"
+          }
+        }
+      }
+    },
+    "Opens the release's page on GitHub" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre la page de la version sur GitHub"
           }
         }
       }
@@ -1116,6 +1176,16 @@
         }
       }
     },
+    "PixelsMatters %@ is available" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PixelsMatters %@ est disponible"
+          }
+        }
+      }
+    },
     "PixelsMatters can't write in %@: choose another folder." : {
       "localizations" : {
         "fr" : {
@@ -1126,12 +1196,32 @@
         }
       }
     },
+    "PixelsMatters reads and sets them through private macOS calls, checked on that version." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PixelsMatters les lit et les règle par des appels privés de macOS, vérifiés sur cette version."
+          }
+        }
+      }
+    },
     "PixelsMatters wants to install intermediate resolutions for “%@”." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "PixelsMatters veut installer des résolutions intermédiaires pour « %@ »."
+          }
+        }
+      }
+    },
+    "PixelsMatters wants to remove the intermediate resolutions of “%@”." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PixelsMatters veut retirer les résolutions intermédiaires de « %@ »."
           }
         }
       }
@@ -1172,6 +1262,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitter"
+          }
+        }
+      }
+    },
+    "Quit All button" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bouton Tout quitter"
           }
         }
       }
@@ -1218,6 +1318,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Taux de rafraîchissement"
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer"
+          }
+        }
+      }
+    },
+    "Remove the intermediate resolutions of “%@”?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer les résolutions intermédiaires de « %@ » ?"
+          }
+        }
+      }
+    },
+    "Remove…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer…"
           }
         }
       }
@@ -1298,6 +1428,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Résolutions à mettre à jour"
+          }
+        }
+      }
+    },
+    "Resolutions unchanged" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolutions inchangées"
+          }
+        }
+      }
+    },
+    "Resolutions unchanged: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résolutions inchangées : %@"
           }
         }
       }
@@ -1511,6 +1661,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La capture n’a pas pu être créée."
+          }
+        }
+      }
+    },
+    "The file that was there before comes back, or macOS's own. If this display runs one of these resolutions, macOS picks another one, and may arrange your displays again, the next time it connects." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier d’avant revient, ou celui de macOS. Si cet écran utilise l’une de ces résolutions, macOS en choisira une autre, et pourra réorganiser vos écrans, à la prochaine connexion."
+          }
+        }
+      }
+    },
+    "The intermediate resolutions stay installed without PixelsMatters." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les résolutions intermédiaires restent installées sans PixelsMatters."
           }
         }
       }
@@ -1811,42 +1981,12 @@
         }
       }
     },
-    "authorization denied (%@)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "autorisation refusée (%@)"
-          }
-        }
-      }
-    },
-    "authorization unavailable" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "autorisation indisponible"
-          }
-        }
-      }
-    },
     "blurry" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "flou"
-          }
-        }
-      }
-    },
-    "could not run the installer (%@)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "impossible de lancer l’installation (%@)"
           }
         }
       }
@@ -1937,6 +2077,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "adouci"
+          }
+        }
+      }
+    },
+    "the file is still there" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "le fichier est toujours là"
           }
         }
       }
