@@ -1,6 +1,8 @@
 #if DEBUG
 import AppKit
+import Metal
 import SwiftUI
+@testable import Switch
 
 /// A bench for the switcher in an ordinary, resizable window — breakpoints, the view
 /// debugger and screenshots all work. The session stays open: committing or dismissing only
@@ -12,13 +14,23 @@ import SwiftUI
 /// real enumeration and captures instead (Screen Recording is then asked for the process
 /// that launched Switch).
 @MainActor
-final class Lab: NSObject, NSWindowDelegate {
+package final class Lab: NSObject, NSWindowDelegate {
+    private static var shown: Lab?
+
     private let window: NSWindow
     private let controller: SwitcherController
     private let model = LabModel()
     private let fake = FakeWindows()
 
-    init(device: any MTLDevice, systemSource: SystemWindowSource) throws {
+    /// `make lab`: opens it, once the app has launched.
+    package static func open() {
+        if shown == nil, let device = MTLCreateSystemDefaultDevice() {
+            shown = try? Lab(device: device, systemSource: SystemWindowSource())
+        }
+        shown?.show()
+    }
+
+    private init(device: any MTLDevice, systemSource: SystemWindowSource) throws {
         let model = self.model
         let fake = self.fake
         let source = LabSource(model: model, fake: fake, system: systemSource)
@@ -27,6 +39,7 @@ final class Lab: NSObject, NSWindowDelegate {
             real: ScreenCaptureThumbnails(device: device))
         controller = try SwitcherController(device: device, source: source, thumbnails: thumbnails)
         controller.host = LabHost(view: controller.view)
+        controller.offersQuitAll = true
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1500, height: 900),
             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered,
@@ -70,14 +83,14 @@ final class Lab: NSObject, NSWindowDelegate {
         model.outlinesChanged = { [weak self] value in self?.controller.debugOverlay = value }
     }
 
-    func show() {
+    private func show() {
         NSApp.setActivationPolicy(.regular)  // in the Dock and ⌘-Tab while debugging
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         reopen()
     }
 
-    func windowWillClose(_ notification: Notification) {
+    package func windowWillClose(_ notification: Notification) {
         controller.close()
         NSApp.setActivationPolicy(.accessory)
     }

@@ -50,6 +50,7 @@ package struct GlassSlider<Bubble: View>: View {
     private let bubble: (() -> Bubble)?
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var isDragging = false
     @State private var isHovered = false
     @State private var bubbleWidth: CGFloat = 60
@@ -107,7 +108,7 @@ package struct GlassSlider<Bubble: View>: View {
                             x: min(max(center, bubbleWidth / 2), proxy.size.width - bubbleWidth / 2),
                             y: proxy.size.height / 2 - knob.height / 2 - 14
                         )
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .bottom)))
+                        .transition(scaling(0.85, anchor: .bottom))
                 }
             }
             .frame(maxHeight: .infinity)
@@ -160,14 +161,19 @@ package struct GlassSlider<Bubble: View>: View {
                 .fill(Color.white.opacity(0.06))
                 .frame(width: knob.width * 1.45, height: knob.height * 1.45)
                 .glassEffect(.clear.interactive(), in: .capsule)
-                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                .transition(scaling(0.7))
         } else {
             Capsule()
                 .fill(Color.white)
                 .frame(width: knob.width, height: knob.height)
                 .shadow(color: .black.opacity(0.28), radius: 1.5, y: 0.5)
-                .transition(.scale(scale: 1.3).combined(with: .opacity))
+                .transition(scaling(1.3))
         }
+    }
+
+    /// Fades in and out while growing or shrinking; only fades with Reduce Motion.
+    private func scaling(_ scale: CGFloat, anchor: UnitPoint = .center) -> AnyTransition {
+        reducesMotion ? .opacity : .scale(scale: scale, anchor: anchor).combined(with: .opacity)
     }
 
     private func drag(travel: CGFloat) -> some Gesture {

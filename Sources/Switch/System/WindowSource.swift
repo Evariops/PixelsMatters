@@ -7,6 +7,18 @@ protocol WindowSourceProviding: AnyObject {
     func snapshot() -> WindowSnapshot
 }
 
+/// What the focus tracker reads of the windows — the system here, made-up windows in tests.
+@MainActor
+protocol FocusSourceProviding: AnyObject {
+    var filter: EnumerationFilter { get }
+    /// On-screen windows of regular apps, front to back.
+    func onScreenEntries(into entries: inout [CGWindowInfo])
+    /// Every window of the regular apps, on screen or not: what still exists.
+    func existingWindowIDs() -> Set<WindowID>
+    /// The windows shown on any Space, the current one included.
+    func windowsOnAllSpaces() -> Set<WindowID>
+}
+
 /// Windows from `CGWindowList` alone: two queries, about a millisecond, so the switcher
 /// enumerates synchronously inside the hotkey handler. Titles need the Screen Recording
 /// permission. Only windows of regular (Dock) apps, other than this one, are read.
@@ -15,7 +27,7 @@ protocol WindowSourceProviding: AnyObject {
 /// every buffer is kept from one call to the next: past the system's own work, enumerating
 /// allocates next to nothing.
 @MainActor
-final class SystemWindowSource: WindowSourceProviding {
+final class SystemWindowSource: WindowSourceProviding, FocusSourceProviding {
     let filter = EnumerationFilter()
     private var regular = Set<ProcessID>()
     private var hidden = Set<ProcessID>()

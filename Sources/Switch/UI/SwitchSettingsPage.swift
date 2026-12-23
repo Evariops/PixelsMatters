@@ -47,6 +47,9 @@ package struct SwitchSettingsPage: View {
                 SettingRow("Blur behind the switcher") {
                     SettingSwitch("Blur behind the switcher", isOn: $switcher.blursBackground)
                 }
+                SettingRow("Quit All button", note: "In the card's corner: two clicks quit every app shown") {
+                    SettingSwitch("Quit All button", isOn: $switcher.offersQuitAll)
+                }
             }
             .disabled(!switcher.isEnabled)
             SettingGroup("Permissions") {
@@ -64,12 +67,8 @@ package struct SwitchSettingsPage: View {
                     Button(copied ? "Copied" : "Copy Diagnostics", action: copyDiagnostics)
                         .buttonStyle(.flat)
                         .help("Permissions, shortcut, and why each window is shown or not: app names, no window title.")
-                    #if DEBUG
-                    Button("Open Lab") { switcher.showLab() }
-                        .buttonStyle(.flat)
-                    #endif
                 }
-                Text("Nothing leaves your Mac. Windows are captured only while the switcher is open.")
+                Text("Nothing leaves your Mac. Up to \(WindowStreams.maxStreams) windows are captured live, only while the switcher is open.")
                     .font(.sans(11.5))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)

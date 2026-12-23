@@ -19,6 +19,8 @@ package final class DisplayController: Identifiable {
     let physicalSize: CGSize
     let brightness: BrightnessController
     let link: LinkModeController
+    /// The resolution or refresh rate waiting for Keep or Revert.
+    let modeTrial: Trial<ModeInfo>
 
     package private(set) var name: String
     package private(set) var isMain = false
@@ -32,6 +34,7 @@ package final class DisplayController: Identifiable {
 
     /// Our `scale-resolutions` override; nil when it does not apply (no Retina modes, or no reported native size).
     private(set) var overrideStatus: ResolutionOverride.Status?
+    /// The file is being written, or taken away.
     private(set) var isInstallingOverride = false
     private(set) var overrideError: String?
 
@@ -45,38 +48,66 @@ package final class DisplayController: Identifiable {
     /// What the last action could not do, until the next one or until the menu opens again.
     private(set) var actionError: String?
 
+    @ObservationIgnored private let system: any DisplaySystem
     @ObservationIgnored private var presetsLoaded = false
-    @ObservationIgnored private var modes: [CGDisplayMode] = []
-    @ObservationIgnored private var modeInfos: [ModeInfo] = []
+    @ObservationIgnored private var modes: [ModeInfo] = []
     /// The rate the resolution notches aim for: the user's, kept when a dense mode only runs at a lower one.
     @ObservationIgnored private var preferredRefreshRate: Double?
     /// The mode the slider applied last: while the display runs it, its lower rate is not the user's choice.
     @ObservationIgnored private var sliderModeID: Int32?
+    /// The two above, before the mode on trial.
+    @ObservationIgnored private var beforeTrial: (sliderModeID: Int32?, preferredRefreshRate: Double?)?
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
 
+    /// Changes the controller of the same display was waiting on, under another display ID.
+    struct Inheritance {
+        var color: PendingColorChange?
+        var mode: PendingChange<ModeInfo>?
+    }
+
     init(
-        id: CGDirectDisplayID, identity: String, ddc: (any DDCLink)?, inheriting pending: PendingColorChange? = nil,
-        defaults: any SettingsStore = UserDefaults.standard, onChannelFailure: @escaping () -> Void
+        id: CGDirectDisplayID, identity: String, system: any DisplaySystem, ddc: (any DDCLink)?,
+        inheriting inherited: Inheritance = Inheritance(), defaults: any SettingsStore = UserDefaults.standard,
+        clock: any Clock<Duration> = ContinuousClock(), onChannelFailure: @escaping () -> Void
     ) {
-        let isBuiltin = CGDisplayIsBuiltin(id) != 0
+        let facts = system.facts(of: id)
         self.id = id
         self.identity = identity
-        self.isBuiltin = isBuiltin
-        self.vendorID = CGDisplayVendorNumber(id)
-        self.productID = CGDisplayModelNumber(id)
-        self.serialNumber = CGDisplaySerialNumber(id)
-        self.physicalSize = CGDisplayScreenSize(id)
-        self.name = Displays.name(of: id)
+        self.system = system
+        self.isBuiltin = facts.isBuiltin
+        self.vendorID = facts.vendorID
+        self.productID = facts.productID
+        self.serialNumber = facts.serialNumber
+        self.physicalSize = facts.physicalSize
+        self.name = system.state(of: id).name
         self.brightness = BrightnessController(
-            isBuiltin: isBuiltin, hardware: SystemBrightness(display: id), channel: ddc,
-            memory: BrightnessMemory(defaults: defaults, identity: identity), onChannelFailure: onChannelFailure
+            isBuiltin: facts.isBuiltin, hardware: system.brightness(of: id), channel: ddc,
+            memory: BrightnessMemory(defaults: defaults, identity: identity), clock: clock, onChannelFailure: onChannelFailure
         )
         self.link = LinkModeController(
-            hardware: SystemLinkModes(display: id, identity: identity), defaults: defaults, identity: identity, inheriting: pending
+            hardware: system.linkModes(of: id, identity: identity), defaults: defaults, identity: identity, clock: clock,
+            inheriting: inherited.color
+        )
+        self.modeTrial = Trial(
+            kind: "mode", identity: identity, store: defaults, clock: clock, inheriting: inherited.mode,
+            apply: { mode, completion in
+                let switching = system.apply(mode, to: id, identity: identity)
+                Task { completion(await switching.value) }
+            },
+            applyNow: { system.applyNow($0, to: id, identity: identity) },
+            // Nil when the display is away: the mode it left in is the one it comes back in.
+            isShowing: { mode in system.currentMode(of: id).map { $0.isSame(as: mode) } ?? true }
         )
         link.onChange = { [weak self] in self?.reloadSoon() }
+        modeTrial.onChange = { [weak self] in self?.modeTrialMoved() }
         reload()
     }
+
+    /// A change waits for Keep or Revert, or for the display to come back.
+    package var hasPendingChange: Bool { link.pending != nil || modeTrial.pending != nil }
+
+    /// Also while a mode is being applied, which is when a display that can't show it goes away.
+    var isOnTrial: Bool { link.pending != nil || modeTrial.isActive }
 
     // MARK: Refresh
 
@@ -84,51 +115,68 @@ package final class DisplayController: Identifiable {
     /// and puts the link mode back where it belongs. After a wake, the remembered link mode is applied again each
     /// time macOS fell back to another one.
     func reload(afterWake: Bool = false) {
-        name = Displays.name(of: id)
-        isMain = CGDisplayIsMain(id) != 0
-        isMirror = Displays.isMirroring(id)
-        origin = CGDisplayBounds(id).origin
+        let state = system.state(of: id)
+        name = state.name
+        isMain = state.isMain
+        isMirror = state.isMirror
+        origin = state.origin
 
-        modes = Displays.modes(of: id)
-        modeInfos = modes.map(ModeInfo.init)
-        let current = CGDisplayCopyDisplayMode(id).map(ModeInfo.init)
+        modes = state.modes
+        let current = state.current
         if let current, current.id != sliderModeID {
             preferredRefreshRate = current.refreshRate
         }
-        resolution = ResolutionPlanner.plan(modes: modeInfos, current: current, preferredRefresh: preferredRefreshRate)
+        resolution = ResolutionPlanner.plan(modes: modes, current: current, preferredRefresh: preferredRefreshRate)
         requestedResolutionIndex = nil
-        refreshRates = current.map { RefreshRates.available(in: modeInfos, for: $0) } ?? []
+        refreshRates = current.map { RefreshRates.available(in: modes, for: $0) } ?? []
         currentRefreshRate = current.map { RefreshRates.rounded($0.refreshRate) }
 
         if !presetsLoaded {
-            presets = DisplayPresets.list(for: id)
+            presets = system.presets(of: id)
             presetsLoaded = true
             brightness.hasPresets = !presets.isEmpty
         }
-        overrideStatus = ResolutionOverride.Target(display: id, plan: resolution)
-            .map { ResolutionOverride.status(of: $0, modes: modeInfos) }
+        overrideStatus = overrideTarget.map { system.overrideStatus(of: $0, modes: modes) }
 
         brightness.reapplyDimming()
         refresh()
-        // A mirror's link follows its primary's.
-        if !isMirror { link.reconcile(afterWake: afterWake) }
+        // A mirror's mode and link follow its primary's.
+        guard !isMirror else { return }
+        // Still in the mode on trial, with the way back on offer: anything else was chosen since, by the user or macOS.
+        modeTrial.finish { pending in
+            current?.isSame(as: pending.target) == true && pending.previous.index(in: modes) != nil
+        }
+        link.reconcile(afterWake: afterWake)
     }
 
     /// Re-reads what can change without a reconfiguration notification: link mode, HDR, preset, brightness.
     /// Called when the menu opens; never changes the link mode.
     func refresh() {
-        activePresetIndex = presets.isEmpty ? nil : DisplayPresets.activeIndex(of: id)
+        activePresetIndex = presets.isEmpty ? nil : system.activePreset(of: id)
         link.read()
         brightness.update()
         brightness.refresh()
     }
 
-    /// The display went away. Its color countdown keeps running: a link mode the display cannot show may drop it
-    /// for a moment, and the manager hands the change on when it returns.
+    /// The display went away. Its countdowns keep running: a mode the display cannot show may drop it for a moment,
+    /// and the manager hands the change on when it returns.
     func retire() {
         reloadTask?.cancel()
         reloadTask = nil
         brightness.retire()
+    }
+
+    /// The changes it was waiting on, for the controller of the same display under a new ID.
+    func handOver() -> Inheritance {
+        Inheritance(color: link.handOver(), mode: modeTrial.handOver())
+    }
+
+    /// Leaves the display as it was: nothing would revert a mode on trial once the app is gone, nor undim its picture.
+    func prepareToQuit() {
+        // The link modes depend on the resolution: in the reverse order of `reload`.
+        link.revertBeforeQuitting()
+        modeTrial.revertBeforeQuitting()
+        brightness.restorePicture()
     }
 
     func dismissError() {
@@ -141,42 +189,66 @@ package final class DisplayController: Identifiable {
 
     // MARK: Resolution
 
+    /// Tries the notch: it reverts on its own unless the user keeps it.
     func applyResolution(at index: Int) {
-        guard resolution.steps.indices.contains(index) else { return }
-        guard index != resolution.currentIndex else {
-            requestedResolutionIndex = nil
-            return
-        }
+        guard resolution.steps.indices.contains(index), index != requestedResolutionIndex ?? resolution.currentIndex else { return }
         let step = resolution.steps[index]
         guard modes.indices.contains(step.modeIndex) else { return }
         let mode = modes[step.modeIndex]
-        actionError = nil
         requestedResolutionIndex = index
-        sliderModeID = modeInfos[step.modeIndex].id
-        Task {
-            guard await Displays.apply(mode, to: id) else {
-                requestedResolutionIndex = nil
-                fail("Could not switch to \(String(step.width)) × \(String(step.height))")
-                return
-            }
+        tryMode(mode, sliderModeID: mode.id) { [weak self] in
+            self?.requestedResolutionIndex = nil
+            self?.fail("Could not switch to \(String(step.width)) × \(String(step.height))")
         }
     }
 
     func setRefreshRate(_ rate: Double) {
         actionError = nil
-        guard let current = CGDisplayCopyDisplayMode(id).map(ModeInfo.init),
-              let index = RefreshRates.modeIndex(in: modeInfos, for: current, rate: rate),
-              modes.indices.contains(index) else {
+        guard let current = system.currentMode(of: id),
+              let index = RefreshRates.modeIndex(in: modes, for: current, rate: rate) else {
             Log.display.error("No \(rate) Hz mode at the current size of display \(self.id)")
             fail("No \(RefreshRates.label(rate)) mode at this resolution")
             return
         }
         // A rate picked by hand is the one the resolution notches aim for from now on.
-        sliderModeID = nil
-        let mode = modes[index]
-        Task {
-            if await !Displays.apply(mode, to: id) { fail("Could not switch to \(RefreshRates.label(rate))") }
+        tryMode(modes[index], sliderModeID: nil) { [weak self] in
+            self?.fail("Could not switch to \(RefreshRates.label(rate))")
         }
+    }
+
+    func keepMode() {
+        modeTrial.keep()
+        beforeTrial = nil
+    }
+
+    func revertMode() {
+        actionError = nil
+        modeTrial.revert()
+    }
+
+    private func tryMode(_ mode: ModeInfo, sliderModeID: Int32?, failed: @escaping () -> Void) {
+        actionError = nil
+        if !modeTrial.isActive { beforeTrial = (self.sliderModeID, preferredRefreshRate) }
+        let previousID = self.sliderModeID
+        self.sliderModeID = sliderModeID
+        // As the list describes it, to compare with what the user picks from the list.
+        let current = system.currentMode(of: id).map { current in current.index(in: modes).map { modes[$0] } ?? current }
+        modeTrial.select(mode, current: current) { [weak self] applied in
+            guard !applied else { return }
+            self?.sliderModeID = previousID
+            failed()
+        }
+    }
+
+    /// The display switched to the mode on trial, or went back to the one before, which was the user's: so are the
+    /// rate the notches aim for and the notch it came from.
+    private func modeTrialMoved() {
+        if modeTrial.pending == nil, let beforeTrial {
+            sliderModeID = beforeTrial.sliderModeID
+            preferredRefreshRate = beforeTrial.preferredRefreshRate
+            self.beforeTrial = nil
+        }
+        reloadSoon()
     }
 
     // MARK: Presets
@@ -188,7 +260,7 @@ package final class DisplayController: Identifiable {
     func selectPreset(_ preset: DisplayPreset) {
         guard preset.index != activePresetIndex else { return }
         actionError = nil
-        guard DisplayPresets.activate(preset, on: id) else {
+        guard system.activate(preset, on: id) else {
             Log.display.error("Could not activate preset \(preset.name, privacy: .public) on display \(self.id)")
             fail("Could not switch to “\(preset.name)”")
             return
@@ -201,7 +273,9 @@ package final class DisplayController: Identifiable {
 
     func selectColorMode(_ mode: ColorMode) {
         actionError = nil
-        if !link.select(mode) { fail("Could not switch to \(mode.label)") }
+        link.select(mode) { [weak self] applied in
+            if !applied { self?.fail("Could not switch to \(mode.label)") }
+        }
     }
 
     func setHDR(_ enabled: Bool) {
@@ -211,21 +285,42 @@ package final class DisplayController: Identifiable {
 
     // MARK: Resolution override
 
+    private var overrideTarget: ResolutionOverride.Target? {
+        ResolutionOverride.Target(vendor: vendorID, product: productID, plan: resolution)
+    }
+
     func installOverride() {
-        guard let target = ResolutionOverride.Target(display: id, plan: resolution), !isInstallingOverride else { return }
+        // Every display of this model reads the same file: the sizes they run now stay in it.
+        let inUse = system.displayIDs()
+            .filter { id in
+                let facts = system.facts(of: id)
+                return facts.vendorID == vendorID && facts.productID == productID
+            }
+            .compactMap { system.currentMode(of: $0).map { PixelSize(width: $0.pixelWidth, height: $0.pixelHeight) } }
+        changeOverride { [system, name] target in
+            try await system.installOverride(target, displayName: name, keeping: inUse)
+        }
+    }
+
+    /// Only ours: another app's list is its own to remove.
+    func removeOverride() {
+        guard overrideStatus?.isOurs == true else { return }
+        changeOverride { [system, name] target in
+            try await system.removeOverride(target, displayName: name)
+        }
+    }
+
+    private func changeOverride(_ change: @escaping (ResolutionOverride.Target) async throws -> Void) {
+        guard let target = overrideTarget, !isInstallingOverride else { return }
         isInstallingOverride = true
         overrideError = nil
-        // Every display of this model reads the same file: the sizes they run now stay in it.
-        let inUse = Displays.controllableIDs()
-            .filter { CGDisplayVendorNumber($0) == target.vendor && CGDisplayModelNumber($0) == target.product }
-            .compactMap { CGDisplayCopyDisplayMode($0).map { PixelSize(width: $0.pixelWidth, height: $0.pixelHeight) } }
         Task {
             do {
-                try await OverrideInstaller.install(target, displayName: name, keeping: inUse)
+                try await change(target)
             } catch OverrideInstallError.cancelled {
                 // The user dismissed the authorization dialog.
             } catch {
-                Log.display.error("Override install: \(error.localizedDescription, privacy: .public)")
+                Log.display.error("Resolution override: \(error.localizedDescription, privacy: .public)")
                 overrideError = error.localizedDescription
             }
             isInstallingOverride = false
@@ -233,7 +328,8 @@ package final class DisplayController: Identifiable {
         }
     }
 
-    /// Link mode and preset changes settle asynchronously and do not always post a screen-parameters notification.
+    /// Mode, link mode and preset changes settle asynchronously and do not always post a screen-parameters
+    /// notification.
     private func reloadSoon() {
         reloadTask?.cancel()
         reloadTask = Task {

@@ -170,15 +170,16 @@ struct ResolutionOverrideTests {
 
     // MARK: Installation
 
-    private func runScript(_ script: String) throws -> (status: Int32, output: String) {
+    /// With what AppleScript reports of a command that fails: its error output.
+    private func runScript(_ script: String) throws -> (status: Int32, errors: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", script]
-        let output = Pipe()
-        process.standardOutput = output
+        let errors = Pipe()
+        process.standardError = errors
         try process.run()
         process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+        return (process.terminationStatus, String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
 
     private func makeOverridesFolder() throws -> (base: URL, folder: URL, file: URL, checked: [String]) {
@@ -202,7 +203,7 @@ struct ResolutionOverrideTests {
         #expect(link(victim.path, file.path) == 0)
         let run = try runScript(script)
         #expect(run.status == 0)
-        #expect(pid_t(run.output.split(separator: "\n").first ?? "") != nil) // the PID comes first
+        #expect(run.errors.isEmpty)
         #expect(FileManager.default.contents(atPath: file.path) == Data("new content".utf8))
         #expect(FileManager.default.contents(atPath: victim.path) == Data("secret".utf8))
 
@@ -226,8 +227,79 @@ struct ResolutionOverrideTests {
         )
         let run = try runScript(script)
         #expect(run.status == 3)
-        #expect(run.output.contains("unsafe folder"))
+        #expect(run.errors.contains("unsafe folder"))
         #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func removeScriptTakesTheFileAndItsEmptyFolder() throws {
+        let (base, folder, file, checked) = try makeOverridesFolder()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let script = OverrideInstaller.removeScript(folder: folder.path, file: file.path, checkedFolders: checked, owner: getuid())
+        let victim = base.appendingPathComponent("victim")
+        try Data("secret".utf8).write(to: victim)
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: victim)
+        // Another product of the same manufacturer.
+        let other = folder.appendingPathComponent("DisplayProductID-1")
+        try Data("other".utf8).write(to: other)
+
+        #expect(try runScript(script).status == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [other.lastPathComponent])
+        #expect(FileManager.default.contents(atPath: victim.path) == Data("secret".utf8))
+
+        try FileManager.default.removeItem(at: other)
+        try Data("ours".utf8).write(to: file)
+        #expect(try runScript(script).status == 0)
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test func removeScriptRefusesAFolderOthersCanWrite() throws {
+        let (base, folder, file, checked) = try makeOverridesFolder()
+        defer { try? FileManager.default.removeItem(at: base) }
+        try Data("ours".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o775], ofItemAtPath: folder.path)
+        let script = OverrideInstaller.removeScript(folder: folder.path, file: file.path, checkedFolders: checked, owner: getuid())
+        #expect(try runScript(script).status == 3)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// What Remove puts back: the last file of another app, never one of ours.
+    @Test func removingGoesBackToTheOtherAppsFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = ResolutionOverride.Target(vendor: 0x1E6D, product: 0x77E1, native: lg)
+        #expect(OverrideInstaller.previousOverride(of: target, in: folder) == nil)
+
+        func save(_ plist: [String: Any], as name: String) throws -> Data {
+            let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try data.write(to: folder.appendingPathComponent("\(name).plist"))
+            return data
+        }
+        let prefix = "DisplayVendorID-1e6d_DisplayProductID-77e1_"
+        let ours: [String: Any] = [
+            "scale-resolutions": ResolutionOverride.allEntries(native: lg, system: nil), ResolutionOverride.markerKey: 1,
+        ]
+        _ = try save(ours, as: prefix + "2026-12-01")
+        #expect(OverrideInstaller.previousOverride(of: target, in: folder) == nil)
+        _ = try save(["scale-resolutions": [Data([0])]], as: prefix + "2026-12-02")
+        let last = try save(["scale-resolutions": [Data([1])]], as: prefix + "2026-12-03")
+        _ = try save(ours, as: prefix + "2026-12-04")
+        _ = try save(["scale-resolutions": [Data([2])]], as: "DisplayVendorID-610_DisplayProductID-a05f_2026-12-05")
+        #expect(OverrideInstaller.previousOverride(of: target, in: folder) == last)
+    }
+
+    @Test func readsWhatOsascriptAnswers() {
+        guard case .cancelled = OverrideInstaller.failure(from: "65:140: execution error: User canceled. (-128)\n", status: 1) else {
+            Issue.record("a dismissed dialog is not a failure")
+            return
+        }
+        guard case let .failed(message) = OverrideInstaller.failure(
+            from: "65:140: execution error: unsafe folder: /Library/Displays (3)\n", status: 1
+        ) else {
+            Issue.record("not a dismissed dialog")
+            return
+        }
+        #expect(message == "unsafe folder: /Library/Displays (3)")
     }
 
     @Test func keepsTheFirstBackupAndTheLatest() {
@@ -236,8 +308,7 @@ struct ResolutionOverrideTests {
         #expect(OverrideInstaller.prunedBackups(Array(names.prefix(5))).isEmpty)
     }
 
-    @Test func quotingSurvivesQuotesAndBackslashes() {
+    @Test func quotingSurvivesQuotes() {
         #expect(OverrideInstaller.shellQuoted("a'b") == "'a'\\''b'")
-        #expect(OverrideInstaller.appleScriptQuoted("say \"hi\" \\ ok") == "\"say \\\"hi\\\" \\\\ ok\"")
     }
 }

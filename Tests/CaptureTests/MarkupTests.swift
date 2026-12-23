@@ -64,7 +64,7 @@ struct MarkupTests {
     @Test("each tool has its letter, in either case")
     func keys() {
         #expect(Tool(key: "a") == .arrow)
-        #expect(Tool(key: "B") == .blur)
+        #expect(Tool(key: "B") == .blackout)
         #expect(Tool(key: "s") == .select)
         #expect(Tool(key: "x") == nil)
         #expect(Set(Tool.allCases.map(\.key)).count == Tool.allCases.count)
@@ -85,7 +85,7 @@ struct MarkupTests {
         let point = CGPoint(x: 30, y: 30)
         #expect(Annotation.arrow(from: point, to: CGPoint(x: 31, y: 31)).isEmpty)
         #expect(!Annotation.arrow(from: point, to: CGPoint(x: 40, y: 30)).isEmpty)
-        #expect(Annotation.blur(.zero).isEmpty)
+        #expect(Annotation.blackout(.zero).isEmpty)
         #expect(Annotation.highlight(CGRect(x: 1, y: 1, width: 0, height: 10)).isEmpty)
         #expect(!Annotation.highlight(CGRect(x: 1, y: 1, width: 0.5, height: 0.5)).isEmpty)
         #expect(Annotation.text("", origin: point).isEmpty)
@@ -149,7 +149,7 @@ struct MarkupTests {
         let selection = try #require(Selection(from: .zero, to: CGPoint(x: 120, y: 80), in: deep.size, scale: 2))
         let image = Composition(
             screen: deep, selection: selection,
-            annotations: [.highlight(CGRect(x: 1, y: 1, width: 4, height: 4)), .blur(CGRect(x: 20, y: 20, width: 40, height: 20))]
+            annotations: [.highlight(CGRect(x: 1, y: 1, width: 4, height: 4)), .blackout(CGRect(x: 20, y: 20, width: 40, height: 20))]
         ).image()
         #expect(image?.width == 240)
     }
@@ -189,67 +189,61 @@ struct MarkupTests {
         #expect(mirror == (255, 255, 255))
     }
 
-    @Test("a blur evens out its area and leaves the rest sharp")
-    func blur() throws {
-        let image = try #require(Composition(
-            screen: screen, selection: whole, annotations: [.blur(CGRect(x: 70, y: 10, width: 20, height: 30))]
-        ).image())
-        let bytes = pixels(image)
-        // The checker averages to gray inside (blurred in linear light, so lighter than 128):
-        // neighbors no longer alternate black and white.
-        let a = pixel(bytes, width: 200, x: 160, y: 50), b = pixel(bytes, width: 200, x: 161, y: 50)
-        #expect(abs(Int(a.r) - Int(b.r)) < 30)
-        #expect(a.r > 60 && a.r < 230)
-        // Outside, the checker is intact.
-        let c = pixel(bytes, width: 200, x: 120, y: 90), d = pixel(bytes, width: 200, x: 121, y: 90)
-        #expect(abs(Int(c.r) - Int(d.r)) > 200)
-    }
-
-    @Test("the larger the blur mark, the stronger the blur, within bounds")
-    func blurRadius() {
-        #expect(Blur.radius(for: CGRect(x: 0, y: 0, width: 200, height: 12)) == Markup.blurRadius)
-        #expect(Blur.radius(for: CGRect(x: 0, y: 0, width: 200, height: 60)) == 24)
-        #expect(Blur.radius(for: CGRect(x: 0, y: 0, width: 60, height: 300)) == 24)
-        #expect(Blur.radius(for: CGRect(x: 0, y: 0, width: 900, height: 600)) == Blur.maxRadius)
-    }
-
-    @Test("a big blur mark hides big shapes, which a fixed blur left readable")
-    func blurHidesBigShapes() throws {
-        // Bars 30 pt wide, as thick as the strokes of 72 pt text, on a 400 × 200 pt screen at 1x.
-        let context = try #require(CGContext(
-            data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
-        context.setFillColor(CGColor(gray: 0, alpha: 1))
-        for x in stride(from: 0, to: 400, by: 60) { context.fill(CGRect(x: x, y: 0, width: 30, height: 200)) }
-        let bars = FrozenScreen(display: 1, image: try #require(context.makeImage()), size: CGSize(width: 400, height: 200))
-        /// How far apart the darkest and lightest pixels are along the middle row of `mark`,
-        /// away from the screen's edges, which the blur extends.
-        func contrast(under mark: CGRect) throws -> Int {
-            let patch = pixels(try #require(Blur.patch(of: bars, in: mark)))
-            let width = Int(mark.width), middle = Int(mark.height) / 2
-            let row = (100 - Int(mark.minX)..<300 - Int(mark.minX)).map { pixel(patch, width: width, x: $0, y: middle).r }
-            return Int(row.max()!) - Int(row.min()!)
-        }
-        // Black and white bars, 255 apart: hardly a shade apart under a big mark.
-        #expect(try contrast(under: CGRect(x: 50, y: 25, width: 300, height: 150)) < 4)
-        // A thin mark blurs as every mark used to: the bars still show through.
-        #expect(try contrast(under: CGRect(x: 50, y: 90, width: 300, height: 20)) > 100)
-    }
-
-    @Test("a blur that can't be made covers its area with opaque gray, never the sharp pixels")
-    func blurFallback() throws {
+    @Test("a blackout covers every pixel of its area, and only its area")
+    func blackout() throws {
         let noisy = noisyScreen()
-        let context = try #require(Composition.bitmap(width: 240, height: 160, space: noisy.drawingSpace))
-        context.translateBy(x: 0, y: 160)
-        context.scaleBy(x: 2, y: -2)
-        Markup.drawUpright(noisy.image, in: CGRect(origin: .zero, size: noisy.size), context: context)
-        Markup.drawBlur(nil, in: CGRect(x: 20, y: 20, width: 40, height: 20), context: context)
+        let selection = try #require(Selection(from: .zero, to: CGPoint(x: 120, y: 80), in: noisy.size, scale: 2))
+        let image = try #require(Composition(
+            screen: noisy, selection: selection, annotations: [.blackout(CGRect(x: 20.5, y: 20, width: 40, height: 20))]
+        ).image())
+        let source = pixels(noisy.image), bytes = pixels(image)
+        var uncovered = 0, changed = 0
+        for y in 0..<160 {
+            for x in 0..<240 {
+                let p = pixel(bytes, width: 240, x: x, y: y)
+                if (41..<121).contains(x), (40..<80).contains(y) {
+                    if p != (0, 0, 0) { uncovered += 1 }
+                } else if p != pixel(source, width: 240, x: x, y: y) {
+                    changed += 1
+                }
+            }
+        }
+        #expect(uncovered == 0)
+        #expect(changed == 0)
+    }
+
+    /// The point of the mark: two secrets under it give the same capture, so no capture tells
+    /// which was there. A blur, however strong, fails this.
+    @Test("what a blackout covers leaves no trace in the capture")
+    func blackoutKeepsNothing() throws {
+        let mark = CGRect(x: 10, y: 10, width: 60, height: 20)
+        func capture(of secret: String) throws -> [UInt8] {
+            let context = try #require(Composition.bitmap(
+                width: 160, height: 80, space: CGColorSpace(name: CGColorSpace.displayP3)!))
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 160, height: 80))
+            context.translateBy(x: 0, y: 80)
+            context.scaleBy(x: 2, y: -2)
+            Markup.draw(.text(secret, origin: CGPoint(x: 14, y: 8)), in: context, scale: 2)
+            let screen = FrozenScreen(
+                display: 1, image: try #require(context.makeImage()), size: CGSize(width: 80, height: 40))
+            #expect(Set(pixels(screen.image)).count > 2)
+            let selection = try #require(Selection(from: mark.origin, to: CGPoint(x: mark.maxX, y: mark.maxY), in: screen.size, scale: 2))
+            return pixels(try #require(Composition(screen: screen, selection: selection, annotations: [.blackout(mark)]).image()))
+        }
+        #expect(try capture(of: "1234") == capture(of: "9876"))
+    }
+
+    /// On an edge between two pixels, a drawn rectangle would be see-through there.
+    @Test("a blackout off the pixel grid lets nothing show through its edges")
+    func blackoutOffGrid() throws {
+        let context = try #require(Composition.bitmap(width: 40, height: 40, space: CGColorSpace(name: CGColorSpace.sRGB)!))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        Markup.draw(.blackout(CGRect(x: 10.3, y: 10.3, width: 10.4, height: 10.4)), in: context, scale: 1)
         let bytes = pixels(try #require(context.makeImage()))
-        let samples = [(40, 40), (119, 79), (80, 60)].map { pixel(bytes, width: 240, x: $0.0, y: $0.1) }
-        #expect(samples.allSatisfy { $0 == samples[0] && $0.r == $0.g && $0.g == $0.b })
+        let shades = Set((0..<1600).map { bytes[$0 * 4] })
+        #expect(shades == [0, 255])
     }
 
     @Test("text is drawn from its origin, in red")

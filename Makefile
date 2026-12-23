@@ -16,7 +16,7 @@ BUILD := $(or $(shell git rev-list --count HEAD 2>/dev/null),0)
 
 DMG := build/PixelsMatters-$(VERSION).dmg
 
-.PHONY: app dmg run install test test-allocations lint strings dump lab bench clean identity
+.PHONY: app dmg run install test coverage test-allocations lint strings dump lab bench clean identity
 
 app:
 	swift build -c release
@@ -29,7 +29,9 @@ app:
 	xcrun xcstringstool compile Resources/Localizable.xcstrings --output-directory $(APP)/Contents/Resources
 	plutil -replace CFBundleShortVersionString -string "$(VERSION)" $(APP)/Contents/Info.plist
 	plutil -replace CFBundleVersion -string "$(BUILD)" $(APP)/Contents/Info.plist
-	codesign --force --sign "$(SIGN)" $(APP)
+	@# Hardened runtime: no other process can inject code into the app, nor read its memory. It holds the Accessibility
+	@# and Screen Recording permissions, which injected code would get too.
+	codesign --force --options runtime --sign "$(SIGN)" $(APP)
 
 # What a release ships: the app next to a link to /Applications, with the app's icon on the volume.
 # Not `hdiutil makehybrid`: it gives every file Finder info, which a drag to /Applications carries along
@@ -43,7 +45,8 @@ dmg: app
 	hdiutil create -quiet -volname PixelsMatters -srcfolder build/dmg -fs HFS+ -format UDRW build/dmg-rw.dmg
 	@# Mounted: the volume takes the icon (-srcfolder drops the flag), and the app is checked as users get it.
 	mnt=$$(mktemp -d) && hdiutil attach -quiet -nobrowse -mountpoint "$$mnt" build/dmg-rw.dmg && \
-		xcrun SetFile -a C "$$mnt" && codesign --verify --strict "$$mnt/PixelsMatters.app"; status=$$?; \
+		xcrun SetFile -a C "$$mnt" && codesign --verify --strict "$$mnt/PixelsMatters.app" && \
+		codesign -dv "$$mnt/PixelsMatters.app" 2>&1 | grep -q 'flags=.*runtime'; status=$$?; \
 		hdiutil detach -quiet "$$mnt"; rmdir "$$mnt"; exit $$status
 	hdiutil convert -quiet build/dmg-rw.dmg -format UDZO -imagekey zlib-level=9 -o $(DMG)
 	rm -rf build/dmg build/dmg-rw.dmg
@@ -62,7 +65,23 @@ install: app
 
 # Warnings fail the build: the code has none, keep it that way.
 test:
-	swift test -Xswiftc -warnings-as-errors
+	swift test --enable-code-coverage -Xswiftc -warnings-as-errors
+
+# The share of each module's lines that `make test` ran, as a Markdown table. Views and calls into macOS count too:
+# the number is there to be watched, not to be reached.
+define COVERAGE_TABLE
+[.data[0].files[] | select(.filename | startswith($$root))
+  | {module: (.filename | ltrimstr($$root) | split("/")[0]), lines: .summary.lines}]
+| group_by(.module)[]
+| {module: .[0].module, covered: (map(.lines.covered) | add), count: (map(.lines.count) | add)}
+| "| \(.module) | \(.covered * 100 / .count | floor)% | \(.covered) / \(.count) |"
+endef
+export COVERAGE_TABLE
+
+coverage:
+	@echo '| Module | Lines tested | |'
+	@echo '|---|---:|---:|'
+	@jq -r --arg root "$(CURDIR)/Sources/" "$$COVERAGE_TABLE" "$$(swift test --show-codecov-path)"
 
 # The switcher's hot paths allocate nothing; the counts hold for optimized code only.
 test-allocations:
@@ -100,7 +119,8 @@ lab:
 
 # The switcher's hot paths timed, and their allocations counted, on this Mac's windows. FILTER=capture for one.
 bench:
-	swift run -c release --scratch-path .build/bench -Xswiftc -DBENCH PixelsMatters --bench $(FILTER)
+	swift run -c release --scratch-path .build/bench -Xswiftc -DBENCH -Xswiftc -enable-testing PixelsMatters \
+		--bench $(FILTER)
 
 clean:
 	rm -rf .build build

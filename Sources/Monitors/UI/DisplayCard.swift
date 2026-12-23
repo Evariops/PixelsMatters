@@ -14,10 +14,13 @@ struct DisplayCard: View {
                 // A mirror shows its primary's picture: only the brightness is its own.
                 if !display.isMirror {
                     ResolutionRow(display: display)
+                    if let pending = display.modeTrial.pending {
+                        ConfirmationRow(pending: pending, revert: display.revertMode, keep: display.keepMode)
+                    }
                     OverrideRow(display: display)
                     OptionsRow(display: display)
                     if let pending = display.link.pending {
-                        ColorConfirmation(display: display, pending: pending)
+                        ConfirmationRow(pending: pending, revert: display.link.revert, keep: display.link.keep)
                     }
                 }
                 if let error = display.actionError {
@@ -204,7 +207,7 @@ private struct OverrideRow: View {
     }
 
     private var caption: String {
-        if display.overrideError != nil { return String(localized: "Installation failed") }
+        if display.overrideError != nil { return String(localized: "Resolutions unchanged") }
         switch display.overrideStatus {
         case .foreign?: return String(localized: "Resolutions from another app")
         case .outdated?: return String(localized: "Resolutions to update")
@@ -330,9 +333,11 @@ private struct OptionsRow: View {
     }
 }
 
-private struct ColorConfirmation: View {
-    let display: DisplayController
-    let pending: PendingColorChange
+/// A resolution, refresh rate or color mode on trial: it goes back on its own, in case the display went black.
+private struct ConfirmationRow<Mode: TrialMode>: View {
+    let pending: PendingChange<Mode>
+    let revert: () -> Void
+    let keep: () -> Void
 
     var body: some View {
         ControlRow(icon: "clock.arrow.circlepath", reservesValue: false) {
@@ -342,10 +347,13 @@ private struct ColorConfirmation: View {
                     .monospacedDigit()
                     .foregroundStyle(Palette.text)
                 Spacer(minLength: 0)
-                Button("Revert") { display.link.revert() }
+                Button("Revert", action: revert)
                     .buttonStyle(.flat)
-                Button("Keep") { display.link.keep() }
+                    .help("Back to \(pending.previous.label)")
+                Button("Keep", action: keep)
                     .buttonStyle(.flat(isOn: true))
+                    .disabled(pending.secondsLeft == 0)
+                    .help(pending.target.label)
             }
         }
     }

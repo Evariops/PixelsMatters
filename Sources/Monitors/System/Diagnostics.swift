@@ -67,7 +67,9 @@ package enum Diagnostics {
             }
             print("              " + plan.steps.map(describe).joined(separator: ", "))
 
-            if let target = ResolutionOverride.Target(display: id, plan: plan) {
+            if let target = ResolutionOverride.Target(
+                vendor: CGDisplayVendorNumber(id), product: CGDisplayModelNumber(id), plan: plan
+            ) {
                 let installed = ResolutionOverride.sizes(in: ResolutionOverride.readPlist(at: target.path))
                 let state = switch ResolutionOverride.status(of: target, modes: modes) {
                 case .active: "PixelsMatters, active"

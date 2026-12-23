@@ -57,6 +57,8 @@ package final class ScreenCapture {
     struct Dependencies {
         var hasScreenRecording: @MainActor () -> Bool = { SystemPermissions().currentState().screenRecording }
         var freeze: @MainActor ([CGDirectDisplayID]) async throws -> [FrozenScreen]
+        /// The shape of a window, at so many pixels per point, to cut its corners.
+        var corners: @Sendable (ScreenWindow, CGFloat) async -> WindowCorners? = { _, _ in nil }
         var pasteboard = NSPasteboard.general
         /// Past it, the freeze is given up and the shortcut works again: ScreenCaptureKit may
         /// never answer.
@@ -65,7 +67,9 @@ package final class ScreenCapture {
 
         @MainActor static func live() -> Dependencies {
             let grabber = Grabber()
-            return Dependencies(freeze: { try await grabber.freeze($0) })
+            return Dependencies(
+                freeze: { try await grabber.freeze($0) },
+                corners: { await Grabber.corners(of: $0, scale: $1) })
         }
     }
 
@@ -317,7 +321,15 @@ package final class ScreenCapture {
             self?.phase = .idle
         }
         followFolder()
-        deliver(scale: choice.selection.scale, date: Date(), to: folder) { composition.image() }
+        let scale = choice.selection.scale
+        let corners = dependencies.corners
+        // Asked for now, while the window is as it was a moment ago.
+        let shape = choice.window.map { window in Task { await corners(window, scale) } }
+        deliver(scale: scale, date: Date(), to: folder) {
+            guard let image = composition.image() else { return nil }
+            guard let window = choice.window, let shape = await shape?.value else { return image }
+            return shape.cut(image, around: window, selected: choice.selection)
+        }
     }
 
     /// The image made, then copied to the clipboard and saved, in the order the captures were
@@ -325,13 +337,13 @@ package final class ScreenCapture {
     /// can't be written still leaves the image ready to paste.
     @discardableResult
     func deliver(
-        scale: CGFloat, date: Date, to folder: URL, image: @escaping @Sendable () -> CGImage?
+        scale: CGFloat, date: Date, to folder: URL, image: @escaping @Sendable () async -> CGImage?
     ) -> Task<Void, Never> {
         let previous = delivery
         let pasteboard = dependencies.pasteboard
         let task = Task {
             let made = await Task.detached(priority: .userInitiated) { () -> Made in
-                guard let image = image() else { return .noImage }
+                guard let image = await image() else { return .noImage }
                 guard let png = PNG.data(for: image, scale: scale) else { return .noPNG }
                 return .png(png)
             }.value
@@ -349,7 +361,9 @@ package final class ScreenCapture {
             case let .png(data):
                 png = data
             }
-            pasteboard.clearContents()
+            // On this Mac alone: Universal Clipboard would offer every capture to the user's other
+            // devices, without a word.
+            pasteboard.prepareForNewContents(with: .currentHostOnly)
             pasteboard.setData(png, forType: .png)
             do {
                 let url = try await Task.detached(priority: .utility) {

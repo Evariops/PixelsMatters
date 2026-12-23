@@ -95,6 +95,32 @@ final class Grabber {
         }
     }
 
+    /// The shape of `window`, from a picture of it alone; nil when macOS doesn't give one in time,
+    /// or the window is no longer as it froze. A moment after the freeze: only the shape of its
+    /// corners is used, which moves with the window.
+    nonisolated static func corners(of window: ScreenWindow, scale: CGFloat) async -> WindowCorners? {
+        await Deadline.value(within: .seconds(1)) {
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+                guard let target = content.windows.first(where: { $0.windowID == window.id }),
+                    target.frame.size == window.frame.size
+                else { return nil }
+                let configuration = SCStreamConfiguration()
+                configuration.width = Int((window.frame.width * scale).rounded())
+                configuration.height = Int((window.frame.height * scale).rounded())
+                configuration.ignoreShadowsSingleWindow = true
+                configuration.includeChildWindows = false
+                configuration.showsCursor = false
+                let picture = try await SCScreenshotManager.captureImage(
+                    contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: configuration)
+                return WindowCorners(picture: picture)
+            } catch {
+                Log.capture.notice("Window corners left as they were: \(Log.describe(error), privacy: .public)")
+                return nil
+            }
+        }
+    }
+
     /// Carries an `SCDisplay` into the child task that reads it. Kept between captures, never
     /// read anywhere else.
     private struct Unchecked<Value>: @unchecked Sendable {

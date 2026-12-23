@@ -21,7 +21,7 @@ struct Emphasis: Sendable {
         if let selected { values[selected] = 1 }
     }
 
-    /// Moves every value toward its target by `dt` seconds. Returns `true` when anything
+    /// Moves every value toward its target by `dt` seconds; `.infinity` goes all the way. Returns `true` when anything
     /// changed, so the render loop draws this step — and stops once all have arrived.
     mutating func advance(by dt: Float, toward selected: WindowID?) -> Bool {
         if let selected, values[selected] == nil { values[selected] = 0 }

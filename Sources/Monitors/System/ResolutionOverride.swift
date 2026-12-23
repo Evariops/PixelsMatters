@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 
 struct PixelSize: Hashable, Sendable, Comparable {
@@ -121,6 +120,14 @@ enum ResolutionOverride {
         /// Ours is on disk; macOS reads it when the display is attached again.
         case pendingActivation
         case active
+
+        /// The file is ours to remove.
+        var isOurs: Bool {
+            switch self {
+            case .outdated, .pendingActivation, .active: true
+            case .notInstalled, .foreign: false
+            }
+        }
     }
 
     static func status(of target: Target, modes: [ModeInfo]) -> Status {
@@ -131,12 +138,17 @@ enum ResolutionOverride {
     /// file on disk, not the list WindowServer loaded when the display was attached.
     static func status(installed: [String: Any]?, system: [String: Any]?, native: PixelSize, modes: [ModeInfo]) -> Status {
         guard let list = installed?[key] as? [Data] else { return .notInstalled }
+        guard isOurs(installed, native: native) else { return .foreign }
         let installedEntries = Set(list)
-        let isOurs = installed?[markerKey] != nil || installedEntries == Set(entries(native: native).map(encode))
-        guard isOurs else { return .foreign }
         // Sizes kept for the modes in use come on top.
         guard Set(allEntries(native: native, system: system)).isSubset(of: installedEntries) else { return .outdated }
         return isLoaded(native: native, modes: modes) ? .active : .pendingActivation
+    }
+
+    /// Whether PixelsMatters wrote the file, rather than another app or Apple.
+    static func isOurs(_ plist: [String: Any]?, native: PixelSize) -> Bool {
+        guard let list = plist?[key] as? [Data] else { return false }
+        return plist?[markerKey] != nil || Set(list) == Set(entries(native: native).map(encode))
     }
 
     /// Each target size yields at least a 1x mode once the list is loaded. A few may be missing (a size the GPU
@@ -151,13 +163,9 @@ enum ResolutionOverride {
 extension ResolutionOverride.Target {
     /// Only Retina-capable panels get one, and only when macOS reports their native size: their 100% is half
     /// the panel, which the override fills up to native. A guessed size would write wrong resolutions.
-    init?(display: CGDirectDisplayID, plan: ResolutionPlan) {
+    init?(vendor: UInt32, product: UInt32, plan: ResolutionPlan) {
         guard plan.isRetinaCapable, plan.isNativeReported, plan.nativeHeight > 0 else { return nil }
-        self.init(
-            vendor: CGDisplayVendorNumber(display),
-            product: CGDisplayModelNumber(display),
-            native: PixelSize(width: plan.nativeWidth, height: plan.nativeHeight)
-        )
+        self.init(vendor: vendor, product: product, native: PixelSize(width: plan.nativeWidth, height: plan.nativeHeight))
     }
 }
 
@@ -168,16 +176,17 @@ enum OverrideInstallError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .cancelled: String(localized: "Installation cancelled.")
-        case let .failed(message): String(localized: "Installation failed: \(message)")
+        case let .failed(message): String(localized: "Resolutions unchanged: \(message)")
         }
     }
 }
 
-/// Writes the override as root, after backing up the current file to ~/Library/Application Support/PixelsMatters/Backups.
+/// Writes the override as root, after backing up the current file to ~/Library/Application Support/PixelsMatters/Backups,
+/// and takes it away again.
 ///
-/// The file stays root's, like the folder it lives in, which WindowServer reads for every user: each install asks
-/// for approval (Touch ID or password). The content travels inside the command, never through a file another
-/// process could swap while the dialog is up.
+/// The file stays root's, like the folder it lives in, which WindowServer reads for every user: each change asks
+/// for an administrator's password. The content travels inside the command, never through a file another process
+/// could swap while the dialog is up.
 enum OverrideInstaller {
     /// Backups kept per display: the first one, which holds what was there before PixelsMatters, and the latest.
     static let keptBackups = 5
@@ -193,10 +202,29 @@ enum OverrideInstaller {
         if FileManager.default.contents(atPath: target.path) == data { return }
         try backUp(target)
 
-        let script = installScript(data: data, folder: target.folder, file: target.path, checkedFolders: checkedFolders(for: target))
         let prompt = String(localized: "PixelsMatters wants to install intermediate resolutions for “\(displayName)”.")
-        try await runOffThePool { try runPrivileged(script, prompt: prompt) }
+        try await write(data, to: target, prompt: prompt)
+    }
 
+    /// Puts back what was there before PixelsMatters: another app's list, from the backups, or nothing, and macOS
+    /// goes by its own file again.
+    static func remove(_ target: ResolutionOverride.Target, displayName: String) async throws {
+        guard ResolutionOverride.isOurs(ResolutionOverride.readPlist(at: target.path), native: target.native) else { return }
+        let prompt = String(localized: "PixelsMatters wants to remove the intermediate resolutions of “\(displayName)”.")
+        if let previous = previousOverride(of: target, in: backupsFolder) {
+            try await write(previous, to: target, prompt: prompt)
+            return
+        }
+        let script = removeScript(folder: target.folder, file: target.path, checkedFolders: checkedFolders(for: target))
+        try await runOffThePool { try runPrivileged(script, prompt: prompt) }
+        guard !FileManager.default.fileExists(atPath: target.path) else {
+            throw OverrideInstallError.failed(String(localized: "the file is still there"))
+        }
+    }
+
+    private static func write(_ data: Data, to target: ResolutionOverride.Target, prompt: String) async throws {
+        let script = installScript(data: data, folder: target.folder, file: target.path, checkedFolders: checkedFolders(for: target))
+        try await runOffThePool { try runPrivileged(script, prompt: prompt) }
         guard FileManager.default.contents(atPath: target.path) == data else {
             throw OverrideInstallError.failed(String(localized: "the file was not written"))
         }
@@ -214,29 +242,43 @@ enum OverrideInstaller {
         return folders
     }
 
-    /// The command root runs. It creates the folders, refuses any of them that is a link, does not belong to
-    /// `owner` or is writable by others, writes the content to a fresh file beside the target, then renames it over
-    /// the target: a link planted there is replaced, never followed. The first line of output is the shell's PID,
-    /// so that the caller reaps that process and no other.
+    /// The command root runs. It creates the folders, checks them, writes the content to a fresh file beside the
+    /// target, then renames it over the target: a link planted there is replaced, never followed.
     static func installScript(data: Data, folder: String, file: String, checkedFolders: [String], owner: uid_t = 0) -> String {
-        let folders = checkedFolders.map(shellQuoted).joined(separator: " ")
-        return """
-        exec 2>&1
-        echo $$
+        """
         set -e
         umask 022
         /bin/mkdir -p \(shellQuoted(folder))
-        for d in \(folders); do
-          if [ -L "$d" ] || [ "$(/usr/bin/stat -f %u "$d")" != \(owner) ] || [ $(( 0$(/usr/bin/stat -f %Lp "$d") & 022 )) -ne 0 ]; then
-            echo "unsafe folder: $d"; exit 3
-          fi
-        done
+        \(folderCheck(checkedFolders, owner: owner))
         tmp=$(/usr/bin/mktemp \(shellQuoted(folder + "/.pixelsmatters.XXXXXX")))
         trap '/bin/rm -f "$tmp"' EXIT
         /usr/bin/printf '%s' '\(data.base64EncodedString())' | /usr/bin/base64 --decode > "$tmp"
         /bin/chmod 644 "$tmp"
         /bin/mv -f "$tmp" \(shellQuoted(file))
         trap - EXIT
+        """
+    }
+
+    /// Takes the file away, and the display's folder when nothing else is in it. `rm` removes a link, not what it
+    /// points to.
+    static func removeScript(folder: String, file: String, checkedFolders: [String], owner: uid_t = 0) -> String {
+        """
+        set -e
+        \(folderCheck(checkedFolders, owner: owner))
+        /bin/rm -f \(shellQuoted(file))
+        /bin/rmdir \(shellQuoted(folder)) 2>/dev/null || true
+        """
+    }
+
+    /// Refuses a folder that is a link, does not belong to `owner` or is writable by others. The reason goes to the
+    /// error output, which AppleScript reports.
+    private static func folderCheck(_ folders: [String], owner: uid_t) -> String {
+        """
+        for d in \(folders.map(shellQuoted).joined(separator: " ")); do
+          if [ -L "$d" ] || [ "$(/usr/bin/stat -f %u "$d")" != \(owner) ] || [ $(( 0$(/usr/bin/stat -f %Lp "$d") & 022 )) -ne 0 ]; then
+            echo "unsafe folder: $d" >&2; exit 3
+          fi
+        done
         """
     }
 
@@ -249,21 +291,39 @@ enum OverrideInstaller {
         }
     }
 
+    private static var backupsFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/PixelsMatters/Backups", isDirectory: true)
+    }
+
+    private static func backupPrefix(of target: ResolutionOverride.Target) -> String {
+        "DisplayVendorID-\(String(target.vendor, radix: 16))_DisplayProductID-\(String(target.product, radix: 16))_"
+    }
+
+    private static func backups(of target: ResolutionOverride.Target, in folder: URL) throws -> [String] {
+        // Time stamps sort as they read.
+        try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix(backupPrefix(of: target)) }.sorted()
+    }
+
+    /// The last file of another app PixelsMatters replaced, nil when there was none.
+    static func previousOverride(of target: ResolutionOverride.Target, in folder: URL) -> Data? {
+        let paths = ((try? backups(of: target, in: folder)) ?? []).map { folder.appendingPathComponent($0).path }
+        let previous = paths.last { path in
+            ResolutionOverride.readPlist(at: path).map { !ResolutionOverride.isOurs($0, native: target.native) } ?? false
+        }
+        return previous.flatMap { FileManager.default.contents(atPath: $0) }
+    }
+
     private static func backUp(_ target: ResolutionOverride.Target) throws {
         guard FileManager.default.fileExists(atPath: target.path) else { return }
         let manager = FileManager.default
-        let folder = manager.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/PixelsMatters/Backups", isDirectory: true)
+        let folder = backupsFolder
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let stamp = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let prefix = "DisplayVendorID-\(String(target.vendor, radix: 16))_DisplayProductID-\(String(target.product, radix: 16))_"
-        try manager.copyItem(atPath: target.path, toPath: folder.appendingPathComponent(prefix + stamp + ".plist").path)
-
-        // Time stamps sort as they read.
-        let names = try manager.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix(prefix) }.sorted()
-        for name in prunedBackups(names) {
+        try manager.copyItem(atPath: target.path, toPath: folder.appendingPathComponent(backupPrefix(of: target) + stamp + ".plist").path)
+        for name in prunedBackups(try backups(of: target, in: folder)) {
             try? manager.removeItem(at: folder.appendingPathComponent(name))
         }
     }
@@ -276,108 +336,40 @@ enum OverrideInstaller {
 
     // MARK: Privileged run
 
-    private typealias ExecuteWithPrivilegesFn = @convention(c) (
-        AuthorizationRef, UnsafePointer<CChar>, AuthorizationFlags,
-        UnsafePointer<UnsafeMutablePointer<CChar>?>, UnsafeMutablePointer<UnsafeMutablePointer<FILE>?>?
-    ) -> OSStatus
-
-    /// Deprecated and hidden from Swift, but still exported; it shows the system authorization dialog,
-    /// which offers Touch ID. AppleScript's `with administrator privileges` only takes a password.
-    private static let executeWithPrivileges: ExecuteWithPrivilegesFn? = {
-        guard let security = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY),
-              let symbol = dlsym(security, "AuthorizationExecuteWithPrivileges") else { return nil }
-        return unsafeBitCast(symbol, to: ExecuteWithPrivilegesFn.self)
-    }()
-
+    /// AppleScript's `with administrator privileges`, the supported way to run one command as root from an app
+    /// without a helper of its own. AuthorizationExecuteWithPrivileges would also take Touch ID, but Apple has
+    /// deprecated it since 10.7, and it does not tell how the command ended.
     private static func runPrivileged(_ script: String, prompt: String) throws {
-        if let executeWithPrivileges {
-            try runWithAuthorization(script, prompt: prompt, execute: executeWithPrivileges)
-        } else {
-            let appleScript = "do shell script \(appleScriptQuoted(script)) with prompt \(appleScriptQuoted(prompt)) with administrator privileges"
-            try runAppleScript(appleScript)
-        }
-    }
-
-    private static func runWithAuthorization(_ script: String, prompt: String, execute: ExecuteWithPrivilegesFn) throws {
-        var reference: AuthorizationRef?
-        guard AuthorizationCreate(nil, nil, [], &reference) == errAuthorizationSuccess, let authorization = reference else {
-            throw OverrideInstallError.failed(String(localized: "authorization unavailable"))
-        }
-        defer { AuthorizationFree(authorization, [.destroyRights]) }
-
-        let status = kAuthorizationRightExecute.withCString { rightName in
-            kAuthorizationEnvironmentPrompt.withCString { promptName in
-                prompt.withCString { promptText in
-                    var right = AuthorizationItem(name: rightName, valueLength: 0, value: nil, flags: 0)
-                    var promptItem = AuthorizationItem(
-                        name: promptName, valueLength: strlen(promptText),
-                        value: UnsafeMutableRawPointer(mutating: promptText), flags: 0
-                    )
-                    return withUnsafeMutablePointer(to: &right) { rightPointer in
-                        withUnsafeMutablePointer(to: &promptItem) { promptPointer in
-                            var rights = AuthorizationRights(count: 1, items: rightPointer)
-                            var environment = AuthorizationEnvironment(count: 1, items: promptPointer)
-                            return AuthorizationCopyRights(
-                                authorization, &rights, &environment, [.interactionAllowed, .extendRights, .preAuthorize], nil
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        if status == errAuthorizationCanceled { throw OverrideInstallError.cancelled }
-        guard status == errAuthorizationSuccess else { throw OverrideInstallError.failed(String(localized: "authorization denied (\(String(status)))")) }
-
-        // One call per string: the macOS 26 SDK cannot infer a mapped literal here.
-        let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("-c"), strdup(script), nil]
-        defer { arguments.forEach { free($0) } }
-        var pipe: UnsafeMutablePointer<FILE>?
-        let result = arguments.withUnsafeBufferPointer { execute(authorization, "/bin/sh", [], $0.baseAddress!, &pipe) }
-        guard result == errAuthorizationSuccess else { throw OverrideInstallError.failed(String(localized: "could not run the installer (\(String(result)))")) }
-
-        // The tool runs asynchronously; its output closes when it exits.
-        var lines: [String] = []
-        if let pipe {
-            var buffer = [CChar](repeating: 0, count: 512)
-            while fgets(&buffer, Int32(buffer.count), pipe) != nil {
-                let line = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-                lines.append(line.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            fclose(pipe)
-        }
-        // AuthorizationExecuteWithPrivileges does not tell the tool's PID: the script prints it. The trampoline
-        // execs the shell, so that PID is our child's.
-        guard let pid = lines.first.flatMap({ pid_t($0) }) else { return }
-        var exitStatus: Int32 = 0
-        guard waitpid(pid, &exitStatus, 0) == pid else { return }
-        let exited = exitStatus & 0x7F == 0
-        let code = (exitStatus >> 8) & 0xFF
-        if !exited || code != 0 {
-            let message = lines.dropFirst().joined(separator: " ")
-            throw OverrideInstallError.failed(message.isEmpty ? String(localized: "the installer stopped (\(String(exitStatus)))") : message)
-        }
-    }
-
-    private static func runAppleScript(_ script: String) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", script]
+        // The command and the prompt are arguments of the AppleScript, never part of its source.
+        process.arguments = [
+            "-e", "on run argv",
+            "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
+            "-e", "end run",
+            script, prompt,
+        ]
         let errors = Pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
         try process.run()
+        // Before waiting: a full pipe would block the tool.
+        let output = errors.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         guard process.terminationStatus != 0 else { return }
-        let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        throw message.contains("-128") ? OverrideInstallError.cancelled : OverrideInstallError.failed(message)
+        throw failure(from: String(decoding: output, as: UTF8.self), status: process.terminationStatus)
+    }
+
+    /// osascript ends its errors with their number, -128 when the user dismissed the dialog:
+    /// "43:140: execution error: unsafe folder: /Library/Displays (3)".
+    static func failure(from output: String, status: Int32) -> OverrideInstallError {
+        let output = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        if output.hasSuffix("(-128)") { return .cancelled }
+        guard !output.isEmpty else { return .failed(String(localized: "the installer stopped (\(String(status)))")) }
+        return .failed(output.range(of: "execution error: ").map { String(output[$0.upperBound...]) } ?? output)
     }
 
     static func shellQuoted(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    static func appleScriptQuoted(_ value: String) -> String {
-        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 }

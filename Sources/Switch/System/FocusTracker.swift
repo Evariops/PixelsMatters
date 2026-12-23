@@ -19,7 +19,22 @@ import ApplicationServices
 /// thread, where a hung app can't stall the switcher.
 @MainActor
 final class FocusTracker {
-    private let source: SystemWindowSource
+    /// What it asks of the system besides the windows, replaced in tests.
+    struct System {
+        var isTrusted: () -> Bool = { AXIsProcessTrusted() }
+        /// Whether the app runs and isn't hidden: its windows leave the screen without closing.
+        var isShown: (ProcessID) -> Bool = { pid in
+            guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+            return !app.isHidden && !app.isTerminated
+        }
+        /// Whether a window that left the screen was closed; `nil` when its app doesn't say.
+        var isClosed: @Sendable (CGWindowInfo, AXUIElement?) -> Bool? = {
+            AXAccess.isClosed($0, element: $1)
+        }
+    }
+
+    private let source: any FocusSourceProviding
+    private let system: System
     /// Elements of the windows seen, some watched for destruction; activation reuses them.
     private let elements: WindowElements
     private let onFocus: (WindowID) -> Void
@@ -36,10 +51,11 @@ final class FocusTracker {
     private var entries: [CGWindowInfo] = []
 
     init(
-        source: SystemWindowSource, elements: WindowElements,
+        source: any FocusSourceProviding, elements: WindowElements, system: System = System(),
         onFocus: @escaping (WindowID) -> Void, onClosed: @escaping (WindowID) -> Void
     ) {
         self.source = source
+        self.system = system
         self.elements = elements
         self.onFocus = onFocus
         self.onClosed = onClosed
@@ -95,10 +111,12 @@ final class FocusTracker {
     /// Keeps the elements of the windows on screen, so they stay reachable from other
     /// Spaces — in the background: one Accessibility call per app and window not known yet.
     private func learnElements() {
-        guard AXIsProcessTrusted() else { return }
+        guard system.isTrusted() else { return }
         let windows = Array(onScreen.values)
         let elements = self.elements
-        Task.detached(priority: .utility) { elements.learn(windows) }
+        Task.detached(executorPreference: AccessibilityExecutor.shared, priority: .utility) {
+            elements.learn(windows)
+        }
     }
 
     /// Forgets the elements of windows that no longer exist: ids are recycled, and the table
@@ -150,7 +168,7 @@ final class FocusTracker {
     /// thread.
     private func pair(_ window: CGWindowInfo, pid: ProcessID, element: ElementBox?) {
         guard observers[pid] != nil, watched[window.windowID] == nil else { return }
-        Task.detached(priority: .utility) { [weak self] in
+        Task.detached(executorPreference: AccessibilityExecutor.shared, priority: .utility) { [weak self] in
             guard
                 let focused = element?.element
                     ?? AXAccess.element(AXAccess.application(pid), kAXFocusedWindowAttribute),
@@ -183,15 +201,13 @@ final class FocusTracker {
             sampled[entry.windowID] = entry
         }
         defer { swap(&onScreen, &sampled) }
-        guard !rebaseline, AXIsProcessTrusted() else { return entries }
+        guard !rebaseline, system.isTrusted() else { return entries }
         var vanished: [CGWindowInfo] = []
         var onAllSpaces: Set<WindowID>?
         for (id, window) in onScreen where sampled[id] == nil {
             if onAllSpaces == nil { onAllSpaces = source.windowsOnAllSpaces() }
             if onAllSpaces?.contains(id) == true { continue }  // on the Space just left
-            guard let app = NSRunningApplication(processIdentifier: window.pid), !app.isHidden,
-                !app.isTerminated
-            else { continue }
+            guard system.isShown(window.pid) else { continue }
             vanished.append(window)
         }
         if !vanished.isEmpty { reportClosed(among: vanished) }
@@ -202,9 +218,10 @@ final class FocusTracker {
     /// its; those it no longer lists were closed. An app that doesn't answer closes nothing.
     private func reportClosed(among windows: [CGWindowInfo]) {
         let elements = self.elements
-        Task.detached(priority: .utility) { [weak self] in
+        let isClosed = system.isClosed
+        Task.detached(executorPreference: AccessibilityExecutor.shared, priority: .utility) { [weak self] in
             for window in windows
-            where AXAccess.isClosed(window, element: elements.element(for: window.windowID)) == true {
+            where isClosed(window, elements.element(for: window.windowID)) == true {
                 await self?.closed(window.windowID)
             }
         }
@@ -232,7 +249,7 @@ final class FocusTracker {
 
     private func observe(_ pid: ProcessID) {
         guard observers[pid] == nil, pid != ProcessInfo.processInfo.processIdentifier,
-            AXIsProcessTrusted()
+            system.isTrusted()
         else { return }
         var created: AXObserver?
         guard AXObserverCreate(pid, focusCallback, &created) == .success, let observer = created

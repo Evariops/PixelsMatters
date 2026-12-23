@@ -44,6 +44,14 @@ package final class WindowSwitcher {
             controller?.view.blurEnabled = blursBackground
         }
     }
+    /// Opt-in: a button on the card that quits every app shown. Off, the switcher only switches:
+    /// two stray clicks can't quit everything.
+    var offersQuitAll: Bool {
+        didSet {
+            defaults.set(offersQuitAll, forKey: Keys.offersQuitAll)
+            controller?.offersQuitAll = offersQuitAll
+        }
+    }
     /// The recorder listens: the trigger must not fire meanwhile.
     var isRecordingTrigger = false {
         didSet { applyInputs() }
@@ -75,9 +83,6 @@ package final class WindowSwitcher {
     @ObservationIgnored private var activationTask: Task<ActivationOutcome, Never>?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var memoryPressure: (any DispatchSourceMemoryPressure)?
-    #if DEBUG
-    @ObservationIgnored private var lab: Lab?
-    #endif
 
     package init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -87,6 +92,7 @@ package final class WindowSwitcher {
         replacesCommandTab = defaults.bool(forKey: Keys.replacesCommandTab)
         previewsSelection = defaults.object(forKey: Keys.previewsSelection) as? Bool ?? true
         blursBackground = defaults.object(forKey: Keys.blursBackground) as? Bool ?? true
+        offersQuitAll = defaults.bool(forKey: Keys.offersQuitAll)
         isEnabled = defaults.object(forKey: Keys.enabled) as? Bool ?? true
         let elements = WindowElements()
         windowElements = elements
@@ -178,12 +184,15 @@ package final class WindowSwitcher {
         controller.host = OverlayHost(view: controller.view)
         controller.previewsSelection = previewsSelection
         controller.view.blurEnabled = blursBackground
+        controller.offersQuitAll = offersQuitAll
         controller.canOpen = { [weak self] in self?.canOpen() ?? false }
         controller.onActivate = { [weak self] window in self?.activate(window) }
         controller.onQuitAll = { [weak self] windows in self?.quitAll(windows) }
         let activation = self.activation
         controller.onCloseWindow = { window in
-            await Task.detached { await activation.close(window) }.value
+            await Task.detached(executorPreference: AccessibilityExecutor.shared) {
+                await activation.close(window)
+            }.value
         }
         focusTracker = FocusTracker(
             source: source, elements: windowElements,
@@ -307,7 +316,9 @@ package final class WindowSwitcher {
     private func activate(_ window: WindowDescriptor) {
         activationTask?.cancel()
         let activation = self.activation
-        let task = Task.detached(priority: .userInitiated) { await activation.activate(window) }
+        let task = Task.detached(
+            executorPreference: AccessibilityExecutor.shared, priority: .userInitiated
+        ) { await activation.activate(window) }
         activationTask = task
         Task {
             let outcome = await task.value
@@ -340,7 +351,9 @@ package final class WindowSwitcher {
             guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
             if app.bundleIdentifier == "com.apple.finder" {
                 for window in windows where window.pid == pid {
-                    Task.detached { _ = await activation.close(window) }
+                    Task.detached(executorPreference: AccessibilityExecutor.shared) {
+                        _ = await activation.close(window)
+                    }
                 }
             } else {
                 app.terminate()
@@ -366,16 +379,6 @@ package final class WindowSwitcher {
         NSPasteboard.general.setString(report, forType: .string)
     }
 
-    #if DEBUG
-    /// The switcher in an ordinary window, with synthetic windows and an inspector (`make lab`).
-    package func showLab() {
-        if lab == nil, let device = MTLCreateSystemDefaultDevice() {
-            lab = try? Lab(device: device, systemSource: source)
-        }
-        lab?.show()
-    }
-    #endif
-
     private static var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -390,5 +393,6 @@ package final class WindowSwitcher {
         static let replacesCommandTab = "switch.replacesCommandTab"
         static let previewsSelection = "switch.previewsSelection"
         static let blursBackground = "switch.blursBackground"
+        static let offersQuitAll = "switch.offersQuitAll"
     }
 }

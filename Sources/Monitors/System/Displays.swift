@@ -71,25 +71,48 @@ enum Displays {
     /// left. A mode asked for while another waits replaces it.
     private static let queue = DispatchQueue(label: "PixelsMatters.configuration", qos: .userInitiated)
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var pendingModes: [CGDirectDisplayID: ModeHandle] = [:]
+    nonisolated(unsafe) private static var lastRequests: [CGDirectDisplayID: Int] = [:]
 
     /// Applies the mode, keeping the arrangement: the display's shared edge and its center along it stay in place.
+    /// Only on the display the mode was picked for: macOS may have handed its ID to another one.
     /// Returns true when the mode was applied, or replaced by a later one before its turn.
     @MainActor
-    static func apply(_ mode: CGDisplayMode, to display: CGDirectDisplayID) async -> Bool {
-        lock.withLock { pendingModes[display] = ModeHandle(mode: mode) }
-        return await withCheckedContinuation { continuation in
-            queue.async {
-                guard let handle = lock.withLock({ pendingModes.removeValue(forKey: display) }) else {
-                    continuation.resume(returning: true)
-                    return
-                }
-                continuation.resume(returning: applyNow(handle.mode, to: display))
+    static func apply(_ mode: ModeInfo, to display: CGDirectDisplayID, identity: String) -> Task<Bool, Never> {
+        // Before the task: nothing says that two of them start in the order they were made.
+        let request = newRequest(for: display)
+        return Task {
+            await withCheckedContinuation { continuation in
+                queue.async { continuation.resume(returning: apply(mode, to: display, identity: identity, request: request)) }
             }
         }
     }
 
-    private static func applyNow(_ mode: CGDisplayMode, to display: CGDirectDisplayID) -> Bool {
+    /// The same, for when the app quits: returns once the displays have settled.
+    @MainActor
+    static func applyNow(_ mode: ModeInfo, to display: CGDirectDisplayID, identity: String) -> Bool {
+        let request = newRequest(for: display)
+        return queue.sync { apply(mode, to: display, identity: identity, request: request) }
+    }
+
+    private static func newRequest(for display: CGDirectDisplayID) -> Int {
+        lock.withLock {
+            let request = lastRequests[display, default: 0] + 1
+            lastRequests[display] = request
+            return request
+        }
+    }
+
+    private static func apply(_ mode: ModeInfo, to display: CGDirectDisplayID, identity: String, request: Int) -> Bool {
+        guard lock.withLock({ lastRequests[display] == request }) else { return true }
+        let modes = modes(of: display)
+        guard self.identity(of: display) == identity, let index = mode.index(in: modes.map(ModeInfo.init)) else {
+            Log.display.error("\(mode.label, privacy: .public) is gone from display \(display)")
+            return false
+        }
+        return switchMode(of: display, to: modes[index])
+    }
+
+    private static func switchMode(of display: CGDirectDisplayID, to mode: CGDisplayMode) -> Bool {
         let ids = activeIDs().filter { !isMirroring($0) }
         let bounds = Dictionary(uniqueKeysWithValues: ids.map { ($0, CGDisplayBounds($0)) })
         let size = CGSize(width: mode.width, height: mode.height)
@@ -125,11 +148,6 @@ enum Displays {
                 })
             }
         }
-    }
-
-    /// CoreGraphics does not mark its immutable mode objects Sendable.
-    private struct ModeHandle: @unchecked Sendable {
-        let mode: CGDisplayMode
     }
 
     private static func configure(_ change: String, _ body: (CGDisplayConfigRef) -> CGError) -> Bool {
@@ -181,7 +199,7 @@ enum DisplayServicesBrightness {
 }
 
 /// Last-resort dimming for displays without hardware control: scales the gamma table in place before dimming,
-/// which keeps any calibration. macOS restores the tables when the app quits.
+/// which keeps any calibration.
 @MainActor
 enum SoftwareDimming {
     /// Below this, scaling the gamma leaves too little of the picture: most panels look switched off.

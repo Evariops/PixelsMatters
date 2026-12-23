@@ -76,6 +76,9 @@ jobs:
       - name: Test
         run: make test
 
+      - name: Coverage
+        run: make coverage | tee -a "$GITHUB_STEP_SUMMARY"
+
       # Every string the app shows is in the catalog, in French.
       - name: Strings
         run: make strings
@@ -87,3 +90,7 @@ jobs:
       # Release build, bundle and ad hoc signature, then the disk image a release attaches (release.yml).
       - name: App bundle and disk image
         run: make dmg
+
+      # The hardened runtime stops an app that breaks its rules when it starts, not when it is signed.
+      - name: The signed app runs
+        run: build/PixelsMatters.app/Contents/MacOS/PixelsMatters --dump

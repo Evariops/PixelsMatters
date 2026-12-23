@@ -13,8 +13,11 @@ final class SwitcherController {
     var host: (any SwitcherHost)?
     let thumbnails: any ThumbnailProviding
 
-    /// With a footer for the "Quit All" button.
-    var layoutConfig = LayoutConfig(footerHeight: 26)
+    private var layoutConfig = LayoutConfig()
+    /// A footer on the card, with the "Quit All" button in it. From the next open on.
+    var offersQuitAll = false {
+        didSet { layoutConfig.footerHeight = offersQuitAll ? 26 : 0 }
+    }
     var debugOverlay = false {
         didSet { needsRender = true }
     }
@@ -25,6 +28,9 @@ final class SwitcherController {
 
     /// Asked before every open; `false` cancels it (e.g. Screen Recording missing).
     var canOpen: () -> Bool = { true }
+    /// Whether the user asked macOS for less motion (System Settings › Accessibility), read at
+    /// each open.
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// The switcher closed on a commit: bring this window forward.
     var onActivate: (WindowDescriptor) -> Void = { _ in }
     /// Close this window; `true` once it is gone, `false` if its app kept it.
@@ -41,8 +47,9 @@ final class SwitcherController {
     private let labels: LabelTextures
     private let captions: CaptionTextures
     private var fade: Float = 1
-    /// How lifted each tile looks; the selection glides to 1.
+    /// How lifted each tile looks; the selection glides to 1, or goes there at once.
     private var emphasis = Emphasis()
+    private var glides = true
     /// Hover counts only once the pointer has moved since the open.
     private var pointerAtOpen = CGPoint.zero
     private var pointerActive = false
@@ -144,6 +151,7 @@ final class SwitcherController {
         thumbnails.refresh(thumbnailRequests(scale: scale), session: session.openCount)
 
         emphasis.snap(to: session.selectedID)
+        glides = !reducesMotion()
         accent = Self.systemAccent()
         previewSchedule.reset()
         pointerAtOpen = NSEvent.mouseLocation
@@ -312,7 +320,8 @@ final class SwitcherController {
             let eased = 1 - pow(1 - fade, 3)
             host?.setOpacity(CGFloat(eased))
         }
-        if emphasis.advance(by: Float(dt), toward: session.selectedID) {
+        // The fade above stays: nothing moves in it.
+        if emphasis.advance(by: glides ? Float(dt) : .infinity, toward: session.selectedID) {
             needsRender = true
         }
         if previewsSelection { updatePreview(dt) }

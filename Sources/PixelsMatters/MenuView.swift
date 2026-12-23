@@ -1,6 +1,7 @@
 import Capture
 import Design
 import Monitors
+import Shared
 import Switch
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct MenuView: View {
     let monitors: DisplayManager
     let switcher: WindowSwitcher
     let capture: ScreenCapture
+    let updates: UpdateCheck
     /// The panel this view lives in: the settings window posts the same key notifications.
     @State private var panel: NSWindow?
     @State private var isOpen = false
@@ -23,7 +25,7 @@ struct MenuView: View {
                     // As tall as the displays need, up to what the screen leaves; the list scrolls beyond.
                     .frame(maxHeight: maxListHeight)
                     .fixedSize(horizontal: false, vertical: true)
-                Footer(monitors: monitors, switcher: switcher, capture: capture, afterClosing: afterClosing)
+                Footer(monitors: monitors, switcher: switcher, capture: capture, updates: updates, afterClosing: afterClosing)
             }
         }
         .frame(width: 340)
@@ -42,6 +44,7 @@ struct MenuView: View {
             if open {
                 switcher.refreshPermissions()
                 capture.refresh()
+                updates.checkIfDue()
             }
         }
     }
@@ -75,7 +78,10 @@ private struct Footer: View {
     let monitors: DisplayManager
     let switcher: WindowSwitcher
     let capture: ScreenCapture
+    let updates: UpdateCheck
     let afterClosing: (@escaping () -> Void) -> Void
+
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 4) {
@@ -94,6 +100,12 @@ private struct Footer: View {
                 Notice(
                     icon: "exclamationmark.triangle", text: failure.summary, help: failure.detail, button: String(localized: "Show")
                 ) { capture.openSettings() }
+            }
+            if let newer = updates.newer, let page = GitHubReleases.page(of: newer) {
+                Notice(
+                    icon: "arrow.down.circle", text: String(localized: "PixelsMatters \(newer.description) is available"),
+                    help: String(localized: "Opens the release's page on GitHub"), button: String(localized: "Show")
+                ) { openURL(page) }
             }
             HStack(spacing: 6) {
                 // A missing Screen Recording shows on the module's chip: a click opens its settings, where

@@ -1,5 +1,4 @@
 import CoreGraphics
-import CoreImage
 
 /// One screen as it was frozen when the shortcut was pressed.
 struct FrozenScreen: Sendable {
@@ -43,7 +42,7 @@ struct Composition: Sendable {
         context.translateBy(x: -selection.rect.minX, y: -selection.rect.minY)
         Markup.drawUpright(screen.image, in: CGRect(origin: .zero, size: screen.size), context: context)
         for annotation in visible {
-            Markup.draw(annotation, in: context, screen: screen)
+            Markup.draw(annotation, in: context, scale: scale)
         }
         return context.makeImage()
     }
@@ -54,33 +53,4 @@ struct Composition: Sendable {
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
             bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     }
-}
-
-enum Blur {
-    /// How strongly a mark blurs, in points: in proportion to its smaller side, so that text as
-    /// tall as the mark can't be read, however big. Bounded, to stay quick while it is dragged.
-    static func radius(for rect: CGRect) -> CGFloat {
-        min(max(min(rect.width, rect.height) * 0.4, Markup.blurRadius), maxRadius)
-    }
-
-    static let maxRadius: CGFloat = 40
-
-    /// The screen's pixels under `rect`, in its points, blurred, the screen's edges included;
-    /// nil if Core Image fails. Blurring only what the mark covers keeps it to a few
-    /// milliseconds, while it is dragged and in the capture alike.
-    static func patch(of screen: FrozenScreen, in rect: CGRect) -> CGImage? {
-        let scale = screen.scale
-        let left = (rect.minX * scale).rounded(), top = (rect.minY * scale).rounded()
-        let width = (rect.maxX * scale).rounded() - left, height = (rect.maxY * scale).rounded() - top
-        guard width > 0, height > 0 else { return nil }
-        let input = CIImage(cgImage: screen.image)
-        // Core Image counts from the bottom.
-        let area = CGRect(x: left, y: input.extent.height - top - height, width: width, height: height)
-        let output = input.clampedToExtent().applyingGaussianBlur(sigma: radius(for: rect) * scale)
-        let image = context.createCGImage(output, from: area, format: .BGRA8, colorSpace: screen.drawingSpace)
-        if image == nil { Log.capture.error("Blur failed: the area is grayed out instead") }
-        return image
-    }
-
-    private static let context = CIContext(options: [.cacheIntermediates: false])
 }

@@ -3,6 +3,7 @@ import Design
 import Monitors
 import os
 import ServiceManagement
+import Shared
 import Switch
 import SwiftUI
 
@@ -21,6 +22,7 @@ struct SettingsView: View {
     let monitors: DisplayManager
     let switcher: WindowSwitcher
     let capture: ScreenCapture
+    let updates: UpdateCheck
     @Binding var selection: SettingsPage?
 
     var body: some View {
@@ -92,7 +94,7 @@ struct SettingsView: View {
         case .capture?:
             CaptureSettingsPage(capture: capture)
         case .general?, nil:
-            GeneralPage()
+            GeneralPage(updates: updates)
         }
     }
 }
@@ -133,6 +135,7 @@ private struct SidebarRow: View {
 
 /// The app's own settings.
 private struct GeneralPage: View {
+    @Bindable var updates: UpdateCheck
     @Environment(\.appearsActive) private var appearsActive
     @State private var loginItem = SMAppService.mainApp.status
 
@@ -147,12 +150,19 @@ private struct GeneralPage: View {
                 // A closure, not the method itself: Swift 6.3 (Xcode 26) crashes on a method reference as a Binding setter.
                 SettingSwitch("Open at login", isOn: Binding(get: { opensAtLogin }, set: { setOpensAtLogin($0) }))
             }
-            if let version = Self.version {
+            SettingRow("Check for updates", note: "Asks GitHub once a day whether a newer version is out. Nothing is downloaded.") {
+                SettingSwitch("Check for updates", isOn: $updates.isEnabled)
+            }
+            if let version = AppVersion.label {
                 HStack {
                     Text("Version")
                         .font(.sans(13))
                         .foregroundStyle(Palette.text)
                     Spacer()
+                    if let newer = updates.newer, let page = GitHubReleases.page(of: newer) {
+                        Link("\(newer.description) is available", destination: page)
+                            .font(.sans(11.5))
+                    }
                     Text(version)
                         .font(.mono(11.5))
                         .foregroundStyle(Palette.secondary)
@@ -166,14 +176,6 @@ private struct GeneralPage: View {
         .onChange(of: appearsActive, initial: true) { _, active in
             if active { loginItem = SMAppService.mainApp.status }
         }
-    }
-
-    /// Written into the bundle by `make app`: the latest tag, then the number of commits, which tells apart two
-    /// builds of the same release. Nil under `swift run`, without a bundle.
-    private static var version: String? {
-        guard let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return nil }
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        return build.map { "\(release) (\($0))" } ?? release
     }
 
     private static let log = Logger(subsystem: "com.evariops.pixelsmatters", category: "app")

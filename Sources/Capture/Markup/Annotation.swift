@@ -4,7 +4,7 @@ import Foundation
 /// The tools of the capture overlay. Selecting an area is the only one that captures: the
 /// others mark up the frozen screen first.
 enum Tool: CaseIterable, Identifiable, Sendable {
-    case select, arrow, blur, text, highlight
+    case select, arrow, blackout, text, highlight
 
     var id: Self { self }
 
@@ -12,7 +12,7 @@ enum Tool: CaseIterable, Identifiable, Sendable {
         switch self {
         case .select: String(localized: "Select and capture")
         case .arrow: String(localized: "Arrow")
-        case .blur: String(localized: "Blur")
+        case .blackout: String(localized: "Black out")
         case .text: String(localized: "Text")
         case .highlight: String(localized: "Highlight")
         }
@@ -22,7 +22,7 @@ enum Tool: CaseIterable, Identifiable, Sendable {
         switch self {
         case .select: "viewfinder"
         case .arrow: "arrow.up.right"
-        case .blur: "eye.slash"
+        case .blackout: "eye.slash"
         case .text: "textformat"
         case .highlight: "highlighter"
         }
@@ -34,7 +34,7 @@ enum Tool: CaseIterable, Identifiable, Sendable {
         switch self {
         case .select: "s"
         case .arrow: "a"
-        case .blur: "b"
+        case .blackout: "b"
         case .text: "t"
         case .highlight: "h"
         }
@@ -49,7 +49,8 @@ enum Tool: CaseIterable, Identifiable, Sendable {
 /// A mark on one screen, in its points from the top-left corner, like `Selection`.
 enum Annotation: Equatable, Sendable {
     case arrow(from: CGPoint, to: CGPoint)
-    case blur(CGRect)
+    /// Hides what it covers, for good: opaque, and drawn without reading it.
+    case blackout(CGRect)
     case highlight(CGRect)
     /// `origin`: the top-left corner of the text's first line.
     case text(String, origin: CGPoint)
@@ -59,7 +60,7 @@ enum Annotation: Equatable, Sendable {
     var isEmpty: Bool {
         switch self {
         case let .arrow(from, to): hypot(to.x - from.x, to.y - from.y) < Selection.dragThreshold
-        case let .blur(rect), let .highlight(rect): rect.isEmpty
+        case let .blackout(rect), let .highlight(rect): rect.isEmpty
         case let .text(string, _): string.isEmpty
         }
     }

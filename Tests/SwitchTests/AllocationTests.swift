@@ -1,6 +1,7 @@
 import Testing
 
 @testable import Switch
+@testable import SwitchLab
 
 #if DEBUG
 private let isDebugBuild = true
